@@ -20,12 +20,13 @@ import { CategoryBreakdownChart } from '@/components/ui/charts';
 import { EmptyState } from '@/components/ui/empty-state';
 import { DailyExpenseChart } from '@/components/ui/insight-charts';
 import { MonthlyLimitCard } from '@/components/ui/monthly-limit-card';
+import { useTransactionEditor } from '@/components/ui/transaction-edit-modal';
+import { TransactionRows } from '@/components/ui/transaction-rows';
 import { Colors } from '@/constants/theme';
 import { FundRow, TransactionRow } from '@/database/types';
 import { getAllAccounts, getDefaultAccount } from '@/features/accounts/account-queries';
 import {
   getMonthlySnapshot,
-  GOAL_COMPLETION_CATEGORY_ID,
   MonthlySnapshot,
 } from '@/features/budgets/budget-queries';
 import { getAllFunds, getAssetSummary } from '@/features/funds/fund-queries';
@@ -34,6 +35,8 @@ import {
   getAllGoals,
 } from '@/features/goals/financial-goals';
 import { BalanceComparison, BalanceComparisonPeriod, buildBalanceComparisons } from '@/features/insights/balance-comparison';
+import { CalendarTransaction, getCalendarMonthData } from '@/features/insights/calendar-data';
+import { getCategoryLabel, groupTransactionsByCategory } from '@/features/insights/category-transactions';
 import { getSpendingHistory, SpendingHistory } from '@/features/insights/insight-data';
 import { calculateDueOccurrences } from '@/features/recurring/recurring-engine';
 import {
@@ -44,7 +47,7 @@ import {
   processRecurringCatchUp,
   skipOccurrence,
 } from '@/features/recurring/recurring-queries';
-import { getTransactions } from '@/features/transactions/transaction-queries';
+import { getTransactions, isEditableTransaction } from '@/features/transactions/transaction-queries';
 import { useTheme } from '@/hooks/use-theme';
 import {
   BackupReminderStatus,
@@ -94,6 +97,8 @@ export default function DashboardScreen() {
     currency: string;
   } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [expandedCategoryId, setExpandedCategoryId] = useState<string | null>(null);
+  const [expenseTransactionsByCategory, setExpenseTransactionsByCategory] = useState<Record<string, CalendarTransaction[]>>({});
 
   const loadData = useCallback(async () => {
     try {
@@ -117,10 +122,23 @@ export default function DashboardScreen() {
       setRecentTransactions(recent);
 
       const now = new Date();
-      const monthlySnapshot = await getMonthlySnapshot(now.getFullYear(), now.getMonth() + 1, defaultAccount.currency);
+      const year = now.getFullYear();
+      const month = now.getMonth() + 1;
+      const [monthlySnapshot, spendingHistory, calendarDayData] = await Promise.all([
+        getMonthlySnapshot(year, month, defaultAccount.currency),
+        getSpendingHistory(year, month, defaultAccount.currency),
+        getCalendarMonthData(year, month, defaultAccount.currency),
+      ]);
       setSnapshot(monthlySnapshot);
-      const spendingHistory = await getSpendingHistory(now.getFullYear(), now.getMonth() + 1, defaultAccount.currency);
       setHistory(spendingHistory);
+
+      const expenseMap: Record<string, CalendarTransaction[]> = {};
+      for (const group of groupTransactionsByCategory(calendarDayData)) {
+        if (group.type === 'expense') {
+          expenseMap[group.categoryId] = group.transactions;
+        }
+      }
+      setExpenseTransactionsByCategory(expenseMap);
 
       const goals = await getAllGoals('active');
       setActiveGoals(goals);
@@ -178,6 +196,8 @@ export default function DashboardScreen() {
       loadData();
     }, [loadData])
   );
+
+  const { openEditor, editor } = useTransactionEditor(loadData);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -377,11 +397,29 @@ export default function DashboardScreen() {
                 currency={snapshot.currency}
                 items={(snapshot.expenseCategories || []).map((category) => ({
                   id: category.categoryId,
-                  name: category.categoryId === GOAL_COMPLETION_CATEGORY_ID ? t('charts.goalCompletion') : category.categoryName,
+                  name: getCategoryLabel(t, category.categoryId, category.categoryName),
                   amount: category.totalAmount,
                   color: category.categoryColor,
                   icon: category.categoryIcon,
                 }))}
+                onSelectCategory={(category) =>
+                  setExpandedCategoryId((prev) => (prev === category.id ? null : category.id))
+                }
+                expandedCategoryId={expandedCategoryId}
+                renderExpandedContent={(category) => {
+                  const transactions = expenseTransactionsByCategory[category.id] ?? [];
+                  if (transactions.length === 0) {
+                    return <Text style={styles.expandedEmptyText}>{t('categoryDetail.empty')}</Text>;
+                  }
+                  return (
+                    <TransactionRows
+                      transactions={transactions}
+                      fallbackTitle={category.name}
+                      getSubtitle={(tx) => formatDateDisplay(tx.date, locale === 'vi-VN' ? 'vi' : 'en')}
+                      onPress={openEditor}
+                    />
+                  );
+                }}
               />
             )}
           </View>
@@ -557,7 +595,15 @@ export default function DashboardScreen() {
           {recentTransactions.length > 0 ? (
             <Card style={styles.txList}>
               {recentTransactions.map((transaction) => (
-                <View key={transaction.id} style={styles.txItem}>
+                <TouchableOpacity
+                  key={transaction.id}
+                  accessibilityRole="button"
+                  accessibilityHint={isEditableTransaction(transaction) ? t('transactions.tapToEdit') : undefined}
+                  activeOpacity={0.75}
+                  disabled={!isEditableTransaction(transaction)}
+                  onPress={() => openEditor(transaction.id)}
+                  style={styles.txItem}
+                >
                   <View style={styles.txIconBadge}>
                     <MaterialIcons
                       name={
@@ -588,7 +634,7 @@ export default function DashboardScreen() {
                     {transaction.type === 'income' ? '+' : transaction.type === 'expense' ? '-' : ''}
                     {formatMoney(transaction.amount, transaction.currency)}
                   </Text>
-                </View>
+                </TouchableOpacity>
               ))}
             </Card>
           ) : (
@@ -596,6 +642,7 @@ export default function DashboardScreen() {
           )}
         </View>
       </ScrollView>
+      {editor}
     </SafeAreaView>
   );
 }

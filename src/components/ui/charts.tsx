@@ -1,7 +1,7 @@
 import { useTheme } from '@/hooks/use-theme';
 import { createChartsStyles } from './charts.styles';
 import { MaterialIcons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
@@ -25,6 +25,9 @@ export interface CategoryBreakdownChartProps {
   currency: string;
   items: CategoryBreakdownItem[];
   emptyMessage?: string;
+  onSelectCategory: (item: CategoryBreakdownItem) => void;
+  expandedCategoryId?: string | null;
+  renderExpandedContent?: (item: CategoryBreakdownItem) => React.ReactNode;
 }
 
 export function CategoryBreakdownChart({
@@ -33,11 +36,14 @@ export function CategoryBreakdownChart({
   currency,
   items,
   emptyMessage,
+  onSelectCategory,
+  expandedCategoryId,
+  renderExpandedContent,
 }: CategoryBreakdownChartProps) {
   const theme = useTheme();
   const styles = createChartsStyles(theme);
   const { t } = useTranslation();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const isExpandable = Boolean(renderExpandedContent);
   const resolvedTitle = title ?? t('charts.allocation');
   const resolvedEmptyMessage = emptyMessage ?? t('charts.noDistribution');
   const safeTotal = totalAmount > 0 ? totalAmount : items.reduce((s, i) => s + (i.amount || 0), 0);
@@ -45,7 +51,6 @@ export function CategoryBreakdownChart({
   const activeItems = items
     .filter((i) => i.amount > 0)
     .sort((a, b) => b.amount - a.amount);
-  const selected = activeItems.find((item) => item.id === selectedId);
   const circumference = 2 * Math.PI * 76;
   const segments = activeItems.reduce<{ item: CategoryBreakdownItem; length: number; offset: number }[]>((result, item) => {
     const previous = result[result.length - 1];
@@ -76,13 +81,13 @@ export function CategoryBreakdownChart({
           <Circle cx={104} cy={104} r={76} fill="none" stroke={Colors.light.backgroundElement} strokeWidth={26} />
           <G transform="rotate(-90 104 104)">
             {segments.map(({ item, length, offset }) => {
-              return <Circle key={item.id} cx={104} cy={104} r={76} fill="none" stroke={item.color || Colors.primaryDark} strokeWidth={selected?.id === item.id ? 32 : 26} strokeDasharray={[length, circumference]} strokeDashoffset={-offset} opacity={selected && selected.id !== item.id ? 0.25 : 1} />;
+              return <Circle key={item.id} cx={104} cy={104} r={76} fill="none" stroke={item.color || Colors.primaryDark} strokeWidth={26} strokeDasharray={[length, circumference]} strokeDashoffset={-offset} />;
             })}
           </G>
         </Svg>
         <View style={styles.donutCenter}>
-          <Text style={styles.donutValue}>{selected ? `${Math.round(selected.amount / safeTotal * 100)}%` : activeItems.length}</Text>
-          <Text style={styles.donutLabel} numberOfLines={2}>{selected?.name ?? t('charts.categories')}</Text>
+          <Text style={styles.donutValue}>{activeItems.length}</Text>
+          <Text style={styles.donutLabel} numberOfLines={2}>{t('charts.categories')}</Text>
         </View>
       </View>
       <Text style={styles.chartSubtitle}>{t('charts.tapCategory')}</Text>
@@ -91,27 +96,52 @@ export function CategoryBreakdownChart({
         {activeItems.map((item) => {
           const pct = Math.round((item.amount / safeTotal) * 100);
           const itemColor = item.color || Colors.primaryDark;
+          const isExpanded = isExpandable && expandedCategoryId === item.id;
 
           return (
-            <TouchableOpacity key={item.id} accessibilityRole="button" accessibilityState={{ selected: selected?.id === item.id }} accessibilityLabel={`${item.name}, ${formatMoney(item.amount, currency)}, ${pct}%`} onPress={() => setSelectedId(selectedId === item.id ? null : item.id)} style={[styles.breakdownRow, selected?.id === item.id && styles.selectedBreakdown]}>
-              <View style={styles.breakdownLeft}>
-                <View style={[styles.legendDot, { backgroundColor: itemColor }]}>
-                  {item.icon ? (
-                    <MaterialIcons name={item.icon as any} size={12} color="#FFFFFF" />
-                  ) : null}
+            <View
+              key={item.id}
+              style={[styles.breakdownItem, isExpanded && styles.breakdownItemExpanded]}
+            >
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={isExpandable ? { expanded: isExpanded } : undefined}
+                accessibilityLabel={`${item.name}, ${formatMoney(item.amount, currency)}, ${pct}%`}
+                accessibilityHint={t('categoryDetail.openHint')}
+                activeOpacity={0.75}
+                onPress={() => onSelectCategory(item)}
+                style={styles.breakdownRow}
+              >
+                <View style={styles.breakdownLeft}>
+                  <View style={[styles.legendDot, { backgroundColor: itemColor }]}>
+                    {item.icon ? (
+                      <MaterialIcons name={item.icon as any} size={12} color="#FFFFFF" />
+                    ) : null}
+                  </View>
+                  <Text style={styles.legendName} numberOfLines={1}>
+                    {item.name}
+                  </Text>
                 </View>
-                <Text style={styles.legendName} numberOfLines={1}>
-                  {item.name}
-                </Text>
-              </View>
 
-              <View style={styles.breakdownRight}>
-                <Text style={styles.legendAmount}>{formatMoney(item.amount, currency)}</Text>
-                <View style={[styles.pctBadge, { backgroundColor: Colors.light.backgroundElement }]}>
-                  <Text style={[styles.pctText, { color: Colors.light.textSecondary }]}>{pct}%</Text>
+                <View style={styles.breakdownRight}>
+                  <Text style={styles.legendAmount}>{formatMoney(item.amount, currency)}</Text>
+                  <View style={[styles.pctBadge, { backgroundColor: Colors.light.backgroundElement }]}>
+                    <Text style={[styles.pctText, { color: Colors.light.textSecondary }]}>{pct}%</Text>
+                  </View>
+                  <MaterialIcons
+                    name={isExpandable ? (isExpanded ? 'expand-less' : 'expand-more') : 'chevron-right'}
+                    size={18}
+                    color={theme.textSecondary}
+                  />
                 </View>
-              </View>
-            </TouchableOpacity>
+              </TouchableOpacity>
+
+              {isExpanded && (
+                <View style={styles.expandedContent}>
+                  {renderExpandedContent?.(item)}
+                </View>
+              )}
+            </View>
           );
         })}
       </View>

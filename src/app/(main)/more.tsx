@@ -26,6 +26,14 @@ import { useTranslation } from 'react-i18next';
 import { Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+const FINANCE_LINKS = [
+  { route: '/(modal)/manage-categories', label: 'settings.manageCategories', icon: 'category' },
+  { route: '/(modal)/manage-budget', label: 'settings.spendingLimits', icon: 'tune' },
+  { route: '/(modal)/manage-funds', label: 'dashboard.myFunds', icon: 'savings' },
+  { route: '/(modal)/manage-goals', label: 'settings.manageGoals', icon: 'outlined-flag' },
+  { route: '/(modal)/manage-recurring', label: 'recurring.title', icon: 'event-repeat' },
+] as const;
+
 export default function MoreScreen() {
   const theme = useTheme();
   const styles = createMoreStyles(theme);
@@ -71,13 +79,31 @@ export default function MoreScreen() {
           <Text style={styles.title}>{t('settings.title')}</Text>
         </View>
 
+        <Card style={styles.sectionCard}>
+          <Text style={styles.sectionHeader}>{t('settings.financeManagement')}</Text>
+          <View>
+            {FINANCE_LINKS.map((link, index) => (
+              <TouchableOpacity
+                key={link.route}
+                accessibilityRole="button"
+                activeOpacity={0.75}
+                onPress={() => router.push(link.route)}
+                style={[styles.linkRow, index > 0 && styles.linkDivider]}
+              >
+                <MaterialIcons name={link.icon} size={20} color={Colors.primaryDark} />
+                <Text style={styles.linkLabel}>{t(link.label)}</Text>
+                <MaterialIcons name="chevron-right" size={20} color={theme.textSecondary} />
+              </TouchableOpacity>
+            ))}
+          </View>
+        </Card>
+
         <CurrencySwitchCard />
 
         { }
         <Card style={styles.sectionCard}>
           <Text style={styles.sectionHeader}>{t('settings.security')}</Text>
           <Button title={t('accountSecurity.changePassword')} variant="outline" onPress={() => router.push({ pathname: '/(modal)/account-security', params: { action: 'password' } })} />
-          <Button title={t('accountSecurity.deleteAccount')} variant="destructive" onPress={() => router.push({ pathname: '/(modal)/account-security', params: { action: 'delete' } })} />
           <View style={styles.row}>
             <Text style={styles.rowLabel}>{t('settings.encryption')}</Text>
             <Text style={styles.rowValue}>
@@ -96,18 +122,6 @@ export default function MoreScreen() {
             onPress={handleLock}
             variant="outline"
             style={styles.lockBtn}
-          />
-        </Card>
-
-        { }
-        <Card style={styles.sectionCard}>
-          <Text style={styles.sectionHeader}>{t('settings.categoriesManagement')}</Text>
-          <Text style={styles.sectionDesc}>{t('settings.categoriesDescription')}</Text>
-          <Button
-            title={t('settings.manageCategories')}
-            icon={<MaterialIcons name="category" size={18} color={Colors.primaryDark} />}
-            onPress={() => router.push('/(modal)/manage-categories' as any)}
-            variant="outline"
           />
         </Card>
 
@@ -189,6 +203,8 @@ export default function MoreScreen() {
             </View>
           </TouchableOpacity>
         </Card>
+
+        <Button title={t('accountSecurity.deleteAccount')} variant="destructive" onPress={() => router.push({ pathname: '/(modal)/account-security', params: { action: 'delete' } })} />
 
         {/* About Card */}
         <Card variant="flat" style={styles.aboutCard}>

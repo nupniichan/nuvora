@@ -7,7 +7,7 @@ import {
 } from '@/database/types';
 import { createTransaction } from '@/features/transactions/transaction-queries';
 import { MonthlyLimitExceededError } from '@/features/budgets/monthly-limits';
-import { appendCurrentTime, formatDateISO } from '@/shared/date-utils';
+import { addDays, appendCurrentTime, formatDateISO } from '@/shared/date-utils';
 import { generateUUID } from '@/shared/uuid';
 import { calculateDueOccurrences } from './recurring-engine';
 
@@ -96,6 +96,43 @@ export async function createRecurringRule(data: {
   );
   if (!created) throw new Error('Failed to create recurring rule');
   return created;
+}
+
+export async function setRecurringRuleActive(
+  ruleId: string,
+  isActive: boolean,
+  asOfDate: string = formatDateISO(new Date())
+): Promise<void> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+
+  if (!isActive) {
+    await db.runAsync('UPDATE recurring_rules SET is_active = ?, updated_at = ? WHERE id = ?;', [
+      0,
+      now,
+      ruleId,
+    ]);
+    return;
+  }
+
+  // Restart from today so the catch-up does not post everything missed while paused.
+  await db.runAsync(
+    'UPDATE recurring_rules SET is_active = ?, last_processed_date = ?, updated_at = ? WHERE id = ?;',
+    [1, addDays(asOfDate, -1), now, ruleId]
+  );
+}
+
+/** Removes the rule and its occurrences. Transactions already recorded are kept. */
+export async function deleteRecurringRule(ruleId: string): Promise<void> {
+  const db = getDatabase();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      'UPDATE transactions SET recurring_rule_id = ?, occurrence_id = ? WHERE recurring_rule_id = ?;',
+      [null, null, ruleId]
+    );
+    await db.runAsync('DELETE FROM automation_occurrences WHERE recurring_rule_id = ?;', [ruleId]);
+    await db.runAsync('DELETE FROM recurring_rules WHERE id = ?;', [ruleId]);
+  });
 }
 
 export async function getPendingOccurrences(): Promise<PendingOccurrenceWithRule[]> {

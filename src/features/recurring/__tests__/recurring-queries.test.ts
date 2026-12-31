@@ -1,7 +1,15 @@
 import { closeDatabase, getDatabase } from '@/database/database.web';
 import { getDefaultAccount, getAccountById } from '@/features/accounts/account-queries';
 import { getTransactions } from '@/features/transactions/transaction-queries';
-import { confirmOccurrence, createRecurringRule, processRecurringCatchUp } from '../recurring-queries';
+import {
+  confirmOccurrence,
+  createRecurringRule,
+  deleteRecurringRule,
+  getAllRecurringRules,
+  getPendingOccurrences,
+  processRecurringCatchUp,
+  setRecurringRuleActive,
+} from '../recurring-queries';
 
 jest.mock('@/database/database', () => jest.requireActual('@/database/database.web'));
 jest.mock('@/shared/uuid', () => {
@@ -33,4 +41,48 @@ it('rejects new recurring transfers', async () => {
 
     type: 'transfer', name: 'Removed', amount: 10000, currency: 'VND', accountId: account.id, frequency: 'daily', startDate: '2026-09-08',
   })).rejects.toThrow('Transfers are no longer supported');
+});
+
+describe('managing recurring rules', () => {
+  async function createDailyRule(behavior: 'confirm' | 'auto_post') {
+    const account = await getDefaultAccount();
+    return createRecurringRule({ name: 'Rent', type: 'income', amount: 1000, currency: account.currency, accountId: account.id, frequency: 'daily', startDate: '2026-09-08', behavior });
+  }
+
+  it('stops recording while paused and does not back-fill the gap when resumed', async () => {
+    const rule = await createDailyRule('auto_post');
+    await processRecurringCatchUp('2026-09-08');
+    await setRecurringRuleActive(rule.id, false);
+    expect(await processRecurringCatchUp('2026-09-12')).toEqual({ processed: 0, created: 0 });
+
+    await setRecurringRuleActive(rule.id, true, '2026-09-15');
+    expect(await processRecurringCatchUp('2026-09-15')).toEqual({ processed: 1, created: 0 });
+    expect((await getTransactions()).map((item) => item.date.slice(0, 10)).sort()).toEqual(['2026-09-08', '2026-09-15']);
+  });
+
+  it('does not record the same day twice when paused and resumed on that day', async () => {
+    const rule = await createDailyRule('auto_post');
+    await processRecurringCatchUp('2026-09-08');
+    await setRecurringRuleActive(rule.id, false);
+    await setRecurringRuleActive(rule.id, true, '2026-09-08');
+    await processRecurringCatchUp('2026-09-08');
+    expect(await getTransactions()).toHaveLength(1);
+  });
+
+  it('deletes only the chosen rule and its pending entries, keeping recorded transactions', async () => {
+    const recorded = await createDailyRule('auto_post');
+    const pending = await createDailyRule('confirm');
+    const kept = await createDailyRule('confirm');
+    await processRecurringCatchUp('2026-09-08');
+    const account = await getDefaultAccount();
+
+    await deleteRecurringRule(recorded.id);
+    await deleteRecurringRule(pending.id);
+
+    expect((await getAllRecurringRules()).map((rule) => rule.id)).toEqual([kept.id]);
+    expect((await getPendingOccurrences()).map((item) => item.recurring_rule_id)).toEqual([kept.id]);
+    const [transaction] = await getTransactions();
+    expect(transaction).toMatchObject({ amount: 1000, recurring_rule_id: null, occurrence_id: null });
+    expect((await getAccountById(account.id))?.balance).toBe(1000);
+  });
 });

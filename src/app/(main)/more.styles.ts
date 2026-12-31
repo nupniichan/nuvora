@@ -68,6 +68,22 @@ export const createMoreStyles = (theme: typeof Colors.light) =>
       color: Colors.primaryStrong,
       textAlign: 'right',
     },
+    linkRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: 48,
+    },
+    linkDivider: {
+      borderTopWidth: 1,
+      borderTopColor: theme.backgroundElement,
+    },
+    linkLabel: {
+      flex: 1,
+      fontSize: 14,
+      fontWeight: '600',
+      color: theme.text,
+    },
     langValueContainer: {
       flexDirection: 'row',
       alignItems: 'center',

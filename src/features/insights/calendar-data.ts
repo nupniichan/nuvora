@@ -14,6 +14,8 @@ export interface CalendarTransaction {
   type: 'income' | 'expense';
   amount: number;
   currency: string;
+  date: string;
+  categoryId: string | null;
   categoryName: string | null;
   categoryIcon: string | null;
   categoryColor: string | null;
@@ -87,6 +89,8 @@ export async function getCalendarMonthData(
       type: row.type as 'income' | 'expense',
       amount,
       currency: row.currency,
+      date: row.date,
+      categoryId: row.category_id ?? null,
       categoryName: row.category_name ?? row.categoryName ?? null,
       categoryIcon: row.category_icon ?? row.categoryIcon ?? null,
       categoryColor: row.category_color ?? row.categoryColor ?? null,

@@ -32,6 +32,69 @@ export const createManageRecurringStyles = (theme: typeof Colors.light) =>
       padding: 20,
       gap: 16,
     },
+    emptyCard: {
+      alignItems: 'center',
+      padding: 32,
+      gap: 10,
+    },
+    emptyTitle: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: theme.text,
+    },
+    hintText: {
+      fontSize: 13,
+      lineHeight: 18,
+      color: theme.textSecondary,
+      textAlign: 'center',
+    },
+    ruleCard: {
+      padding: 16,
+      gap: 10,
+    },
+    ruleTop: {
+      flexDirection: 'row',
+      gap: 12,
+    },
+    ruleInfo: {
+      flex: 1,
+      gap: 3,
+    },
+    ruleName: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: theme.text,
+    },
+    ruleDetail: {
+      fontSize: 12,
+      lineHeight: 17,
+      color: theme.textSecondary,
+    },
+    ruleAmount: {
+      fontSize: 15,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    ruleActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      borderTopWidth: 1,
+      borderTopColor: theme.backgroundElement,
+      paddingTop: 6,
+    },
+    ruleStatus: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '600',
+      color: theme.textSecondary,
+    },
+    deleteBtn: {
+      width: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     errorCard: {
       backgroundColor: '#FFEBEE',
     },

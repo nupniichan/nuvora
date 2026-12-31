@@ -182,7 +182,8 @@
     "walletOption": "Ví chính (Số dư: {{balance}})",
     "fundOption": "{{name}} (Số dư: {{balance}})",
     "insufficientFundAlert": "Số dư trong quỹ “{{name}}” không đủ để chi tiêu khoản này (còn {{balance}}).",
-    "insufficientWalletAlert": "Số dư trong ví không đủ để thực hiện giao dịch."
+    "insufficientWalletAlert": "Số dư trong ví không đủ để thực hiện giao dịch.",
+    "tapToEdit": "Chạm để sửa giao dịch"
   },
   "budgets": {
     "title": "Ngân sách & Mục tiêu",
@@ -284,7 +285,8 @@
       "insufficientFunds": "Số dư hiện tại chưa đủ để hoàn thành mục tiêu.",
       "notActive": "Mục tiêu này hiện không hoạt động.",
       "completedLocked": "Mục tiêu đã hoàn thành không thể chỉnh sửa hoặc xóa."
-    }
+    },
+    "shortcut": "Mục tiêu"
   },
   "recurring": {
     "title": "Định kỳ",
@@ -305,7 +307,16 @@
     "postingMode": "Cách xử lý khi đến kỳ",
     "dayValue": "Ngày {{day}}",
     "waitForConfirmation": "Chờ xác nhận",
-    "autoPost": "Tự động ghi sổ"
+    "autoPost": "Tự động ghi sổ",
+    "emptyTitle": "Chưa có khoản định kỳ nào",
+    "emptyDescription": "Thêm lương, tiền nhà, tiền mạng... để Nuvora tự nhắc hoặc tự ghi khi đến kỳ.",
+    "active": "Đang bật",
+    "paused": "Đang tạm dừng",
+    "pauseHint": "Khi bật lại, các kỳ đã qua trong lúc tạm dừng sẽ không được ghi bù.",
+    "deleteTitle": "Xóa khoản định kỳ",
+    "deleteDescription": "Xóa “{{name}}”? Các kỳ đang chờ xác nhận cũng bị xóa. Giao dịch đã ghi vẫn được giữ lại.",
+    "updateError": "Không thể cập nhật khoản định kỳ. Vui lòng thử lại.",
+    "loadError": "Chưa tải được danh sách định kỳ"
   },
   "dashboard": {
     "balanceIncreased": "Tăng {{amount}}",
@@ -349,7 +360,7 @@
     "monthlyBreakdown": "Cơ cấu chi tiêu tháng",
     "goals": "Mục tiêu tài chính",
     "seeAll": "Xem tất cả",
-    "upcoming": "Lịch dự kiến (30 ngày tới)",
+    "upcoming": "Lịch dự kiến (7 ngày tới)",
     "planned": "Dự kiến",
     "balanceIncreasedWithPercent": "Tăng {{amount}} ({{percent}})",
     "balanceDecreasedWithPercent": "Giảm {{amount}} ({{percent}})",
@@ -384,7 +395,10 @@
       "T5",
       "T6",
       "T7"
-    ]
+    ],
+    "categoriesInMonth": "Danh mục trong {{month}}",
+    "categoriesHint": "Chạm vào danh mục để xem từng giao dịch.",
+    "monthHint": "Chạm vào một tháng để xem danh mục của tháng đó."
   },
   "charts": {
     "dailySpending": "Nhịp chi tiêu",
@@ -402,7 +416,7 @@
     "monthInProgress": "Tháng hiện tại chưa kết thúc.",
     "noActivity": "Chưa có giao dịch trong khoảng thời gian này.",
     "categories": "danh mục",
-    "tapCategory": "Chạm vào danh mục để xem tỷ trọng.",
+    "tapCategory": "Chạm vào danh mục để xem từng giao dịch.",
     "loadError": "Chưa tải được dữ liệu biểu đồ",
     "allocation": "Phân bổ chi tiêu",
     "noDistribution": "Chưa có dữ liệu phân bổ",
@@ -552,7 +566,8 @@
     "searchTimezone": "Tìm kiếm múi giờ, thành phố...",
     "systemTimezoneHint": "Sử dụng múi giờ thiết bị ({{gmt}})",
     "localFirstTagline": "Tài chính cá nhân, ưu tiên riêng tư",
-    "privacyDescription": "Dữ liệu tài chính được lưu trữ trực tiếp trên thiết bị của bạn."
+    "privacyDescription": "Dữ liệu tài chính được lưu trữ trực tiếp trên thiết bị của bạn.",
+    "financeManagement": "Quản lý tài chính"
   },
   "splash": {
     "tagline": "Your money, your data, your privacy"
@@ -694,5 +709,13 @@
       "invalidTransfer": "Không thể chuyển tiền cho chính quỹ đó.",
       "deleteError": "Không thể xóa quỹ. Vui lòng thử lại."
     }
+  },
+  "categoryDetail": {
+    "uncategorized": "Chưa phân loại",
+    "spentTotal": "Tổng đã chi",
+    "receivedTotal": "Tổng đã thu",
+    "empty": "Không có giao dịch nào trong tháng này",
+    "openHint": "Chạm để xem các giao dịch",
+    "loadError": "Chưa tải được giao dịch"
   }
 }

@@ -23,7 +23,6 @@ import {
 } from '@/components/ui/charts';
 import { Colors } from '@/constants/theme';
 import {
-  GOAL_COMPLETION_CATEGORY_ID,
   getMonthlySnapshot,
   MonthlySnapshot,
 } from '@/features/budgets/budget-queries';
@@ -32,8 +31,10 @@ import {
   getAllGoals,
 } from '@/features/goals/financial-goals';
 import { formatMoney } from '@/shared/money';
+import { getCategoryLabel } from '@/features/insights/category-transactions';
 import { getSpendingHistory, SpendingHistory } from '@/features/insights/insight-data';
 
+import { useOpenCategory } from '@/hooks/use-open-category';
 import { useTheme } from '@/hooks/use-theme';
 import { createBudgetsStyles } from './budgets.styles';
 
@@ -47,6 +48,10 @@ export default function BudgetsScreen() {
   const [currentYear, setCurrentYear] = useState(now.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(now.getMonth() + 1);
 
+  const openCategory = useOpenCategory(currentYear, currentMonth);
+
+  // Kept apart from the snapshot, which is cleared on every reload.
+  const [currency, setCurrency] = useState('VND');
   const [snapshot, setSnapshot] = useState<MonthlySnapshot | null>(null);
   const [goals, setGoals] = useState<FinancialGoalWithProgress[]>([]);
   const [loading, setLoading] = useState(true);
@@ -68,6 +73,7 @@ export default function BudgetsScreen() {
         getAllGoals('active'), getSpendingHistory(currentYear, currentMonth, snap.currency),
       ]);
       if (request !== requestId.current) return;
+      setCurrency(snap.currency);
       setSnapshot(snap);
       setHistory(spendingHistory);
       setGoals(activeGoals.slice(0, 3));
@@ -107,14 +113,13 @@ export default function BudgetsScreen() {
   const totalIncome = snapshot?.totalIncome ?? 0;
   const totalExpense = snapshot?.totalExpense ?? 0;
   const netBalance = snapshot?.netBalance ?? 0;
-  const currency = snapshot?.currency ?? 'VND';
 
   const spendVsIncomePercent =
     totalIncome > 0 ? Math.min(100, Math.round((totalExpense / totalIncome) * 100)) : 0;
 
   const expenseChartItems = (snapshot?.expenseCategories || []).map((cat) => ({
     id: cat.categoryId,
-    name: cat.categoryId === GOAL_COMPLETION_CATEGORY_ID ? t('charts.goalCompletion') : cat.categoryName,
+    name: getCategoryLabel(t, cat.categoryId, cat.categoryName),
     amount: cat.totalAmount,
     color: cat.categoryColor,
     icon: cat.categoryIcon,
@@ -184,8 +189,8 @@ export default function BudgetsScreen() {
             year={currentYear}
             month={currentMonth}
             currency={currency}
-            onPrevMonth={handlePrevMonth}
-            onNextMonth={handleNextMonth}
+            onSelectMonth={setCurrentMonth}
+            onDataChanged={loadData}
           />
         )}
 
@@ -281,6 +286,7 @@ export default function BudgetsScreen() {
           currency={currency}
           items={expenseChartItems}
           emptyMessage={t('budgets.noExpenseThisMonth')}
+          onSelectCategory={(category) => openCategory('expense', category)}
         />
 
         <View style={styles.quickBar}>
@@ -317,7 +323,16 @@ export default function BudgetsScreen() {
             </Card>
           ) : (
             snapshot?.incomeCategories.map((cat) => (
-              <Card key={cat.categoryId} style={styles.catCard}>
+              <TouchableOpacity
+                key={cat.categoryId}
+                accessibilityRole="button"
+                accessibilityHint={t('categoryDetail.openHint')}
+                activeOpacity={0.8}
+                onPress={() => openCategory('income', {
+                  id: cat.categoryId, name: cat.categoryName, icon: cat.categoryIcon, color: cat.categoryColor,
+                })}
+              >
+              <Card style={styles.catCard}>
                 <View style={styles.catRow}>
                   <View
                     style={[
@@ -333,7 +348,7 @@ export default function BudgetsScreen() {
                   </View>
 
                   <View style={styles.catDetails}>
-                    <Text style={styles.catName}>{cat.categoryName}</Text>
+                    <Text style={styles.catName}>{getCategoryLabel(t, cat.categoryId, cat.categoryName)}</Text>
                     <Text style={styles.catSubtext}>
                       {cat.groupName} · {t('budgets.transactionCount', { count: cat.transactionCount })}
                     </Text>
@@ -342,8 +357,10 @@ export default function BudgetsScreen() {
                   <Text style={[styles.catAmount, { color: Colors.income }]}>
                     +{formatMoney(cat.totalAmount, currency)}
                   </Text>
+                  <MaterialIcons name="chevron-right" size={18} color={Colors.light.textSecondary} />
                 </View>
               </Card>
+              </TouchableOpacity>
             ))
           )}
         </View>
@@ -368,7 +385,16 @@ export default function BudgetsScreen() {
               const percent = cat.percentUsed ?? 0;
 
               return (
-                <Card key={cat.categoryId} style={styles.catCard}>
+                <TouchableOpacity
+                  key={cat.categoryId}
+                  accessibilityRole="button"
+                  accessibilityHint={t('categoryDetail.openHint')}
+                  activeOpacity={0.8}
+                  onPress={() => openCategory('expense', {
+                    id: cat.categoryId, name: cat.categoryName, icon: cat.categoryIcon, color: cat.categoryColor,
+                  })}
+                >
+                <Card style={styles.catCard}>
                   <View style={styles.catRow}>
                     <View
                       style={[
@@ -385,7 +411,7 @@ export default function BudgetsScreen() {
 
                     <View style={styles.catDetails}>
                       <View style={styles.catTitleRow}>
-                        <Text style={styles.catName}>{cat.categoryId === GOAL_COMPLETION_CATEGORY_ID ? t('charts.goalCompletion') : cat.categoryName}</Text>
+                        <Text style={styles.catName}>{getCategoryLabel(t, cat.categoryId, cat.categoryName)}</Text>
                         <Text
                           style={[
                             styles.catRemainingText,
@@ -431,8 +457,10 @@ export default function BudgetsScreen() {
                         )}
                       </View>
                     </View>
+                    <MaterialIcons name="chevron-right" size={18} color={Colors.light.textSecondary} />
                   </View>
                 </Card>
+                </TouchableOpacity>
               );
             })
           )}

@@ -6,6 +6,7 @@ export default function ModalLayout() {
     <SessionGuard><Stack screenOptions={{ headerShown: false, presentation: 'card' }}>
       <Stack.Screen name="account-security" />
       <Stack.Screen name="add-transaction" />
+      <Stack.Screen name="category-transactions" />
       <Stack.Screen name="manage-budget" />
       <Stack.Screen name="manage-categories" />
       <Stack.Screen name="manage-goals" />

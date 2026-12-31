@@ -218,6 +218,13 @@ export function isGoalCompletionTransaction(id: string): boolean {
   return id.startsWith('goal-completion:');
 }
 
+export function isEditableTransaction(transaction: Pick<TransactionRow, 'id' | 'type'>): boolean {
+  return (
+    (transaction.type === 'income' || transaction.type === 'expense') &&
+    !isGoalCompletionTransaction(transaction.id)
+  );
+}
+
 export async function deleteTransaction(id: string): Promise<void> {
   if (isGoalCompletionTransaction(id)) {
     return runGoalWrite(async () => {

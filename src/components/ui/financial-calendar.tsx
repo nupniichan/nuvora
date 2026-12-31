@@ -1,5 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -11,17 +12,22 @@ import {
 } from 'react-native';
 
 import { Card } from '@/components/ui/card';
+import { useTransactionEditor } from '@/components/ui/transaction-edit-modal';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { createFinancialCalendarStyles } from './financial-calendar/financial-calendar.styles';
 import {
   CalendarDayData,
   MonthSummary,
   getCalendarMonthData,
   getYearMonthlySummaries,
 } from '@/features/insights/calendar-data';
-import { formatDateDisplay, getCalendarMatrix } from '@/shared/date-utils';
+import { groupTransactionsByCategory } from '@/features/insights/category-transactions';
+import { isEditableTransaction } from '@/features/transactions/transaction-queries';
+import { formatDateDisplay, formatYMD, getCalendarMatrix } from '@/shared/date-utils';
 import { formatMoney } from '@/shared/money';
+
+import { createFinancialCalendarStyles } from './financial-calendar/financial-calendar.styles';
+import { MonthCategoryList } from './financial-calendar/month-category-list';
 
 type CalendarSubView = 'grid' | 'day' | 'month';
 
@@ -36,47 +42,61 @@ interface Props {
   year: number;
   month: number;
   currency: string;
-  onPrevMonth: () => void;
-  onNextMonth: () => void;
+  onSelectMonth: (month: number) => void;
+  onDataChanged: () => void | Promise<void>;
 }
 
-export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMonth }: Props) {
+export function FinancialCalendar({ year, month, currency, onSelectMonth, onDataChanged }: Props) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const styles = createFinancialCalendarStyles(theme);
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'vi';
+  const dataKey = `${currency}-${year}-${month}`;
 
   const [subView, setSubView] = useState<CalendarSubView>('grid');
   const [dayMap, setDayMap] = useState<Map<string, CalendarDayData>>(new Map());
   const [monthSummaries, setMonthSummaries] = useState<MonthSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState<string | null>(null);
+  const [pressedDate, setPressedDate] = useState<string | null>(null);
   const requestId = useRef(0);
   const [detailAnim] = useState(() => new Animated.Value(0));
 
-  useEffect(() => {
-    let active = true;
-    const req = ++requestId.current;
-    Promise.resolve().then(async () => {
-      try {
-        const [dayData, yearData] = await Promise.all([
-          getCalendarMonthData(year, month, currency),
-          getYearMonthlySummaries(year, currency),
-        ]);
-        if (!active || req !== requestId.current) return;
-        setDayMap(dayData);
-        setMonthSummaries(yearData);
-        setSelectedDate(null);
-      } catch {
-        if (!active || req !== requestId.current) return;
-        setLoadError(true);
-      } finally {
-        if (active && req === requestId.current) setLoading(false);
-      }
-    });
-    return () => { active = false; };
+  const loadData = useCallback(async () => {
+    const request = ++requestId.current;
+    try {
+      const [dayData, yearData] = await Promise.all([
+        getCalendarMonthData(year, month, currency),
+        getYearMonthlySummaries(year, currency),
+      ]);
+      if (request !== requestId.current) return;
+      setDayMap(dayData);
+      setMonthSummaries(yearData);
+      setLoadedKey(`${currency}-${year}-${month}`);
+      setErrorKey(null);
+    } catch {
+      if (request === requestId.current) setErrorKey(`${currency}-${year}-${month}`);
+    }
   }, [year, month, currency]);
+
+  // Reloads on focus too, so entries added or edited on another screen show up here.
+  useFocusEffect(
+    useCallback(() => {
+      void loadData();
+      return () => { requestId.current++; };
+    }, [loadData])
+  );
+
+  const { openEditor, editor } = useTransactionEditor(async () => {
+    await Promise.all([loadData(), onDataChanged()]);
+  });
+
+  const loadError = errorKey === dataKey;
+  const isMonthReady = loadedKey === dataKey;
+  // Changing month inside the same year keeps the year list on screen.
+  const isYearReady = loadedKey?.startsWith(`${currency}-${year}-`) ?? false;
+  const loading = !loadError && !(subView === 'month' ? isYearReady : isMonthReady);
+  const selectedDate = pressedDate?.startsWith(formatYMD(year, month, 1).slice(0, 8)) ? pressedDate : null;
 
   useEffect(() => {
     if (selectedDate) {
@@ -101,7 +121,7 @@ export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMo
 
   const handleDayPress = (dateStr: string, isCurrentMonth: boolean) => {
     if (!isCurrentMonth) return;
-    setSelectedDate((prev) => (prev === dateStr ? null : dateStr));
+    setPressedDate((prev) => (prev === dateStr ? null : dateStr));
   };
 
   const subViewButtons: { key: CalendarSubView; label: string; icon: string }[] = [
@@ -120,8 +140,22 @@ export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMo
     [year, locale],
   );
 
+  const categoryGroups = useMemo(() => groupTransactionsByCategory(dayMap), [dayMap]);
+  const monthLabel = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(year, month - 1, 1));
+
   const renderTxRow = (tx: CalendarDayData['transactions'][number]) => (
-    <View key={tx.id} style={styles.txRow}>
+    <TouchableOpacity
+      key={tx.id}
+      accessibilityRole="button"
+      accessibilityHint={isEditableTransaction(tx) ? t('transactions.tapToEdit') : undefined}
+      activeOpacity={0.75}
+      disabled={!isEditableTransaction(tx)}
+      onPress={() => openEditor(tx.id)}
+      style={styles.txRow}
+    >
       <View style={[styles.txIcon, { backgroundColor: Colors.light.backgroundElement }]}>
         <MaterialIcons
           name={(tx.categoryIcon as any) || (tx.type === 'income' ? 'arrow-downward' : 'arrow-upward')}
@@ -140,7 +174,7 @@ export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMo
       <Text style={[styles.txAmount, { color: tx.type === 'income' ? Colors.income : Colors.expense }]}>
         {tx.type === 'income' ? '+' : '-'}{formatMoney(tx.amount, tx.currency)}
       </Text>
-    </View>
+    </TouchableOpacity>
   );
 
   const renderDaySummaryRow = (data: CalendarDayData) => (
@@ -177,7 +211,7 @@ export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMo
             accessibilityRole="tab"
             accessibilityState={{ selected: subView === btn.key }}
             style={[styles.subViewBtn, subView === btn.key && styles.subViewBtnActive]}
-            onPress={() => { setSubView(btn.key); setSelectedDate(null); }}
+            onPress={() => { setSubView(btn.key); setPressedDate(null); }}
           >
             <MaterialIcons
               name={btn.icon as any}
@@ -300,7 +334,7 @@ export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMo
                       <TouchableOpacity
                         accessibilityRole="button"
                         accessibilityLabel={t('common.close')}
-                        onPress={() => setSelectedDate(null)}
+                        onPress={() => setPressedDate(null)}
                         style={styles.closeBtn}
                       >
                         <MaterialIcons name="close" size={18} color={Colors.light.textSecondary} />
@@ -323,6 +357,13 @@ export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMo
                   </Card>
                 </Animated.View>
               )}
+
+              <MonthCategoryList
+                title={t('calendar.categoriesInMonth', { month: monthLabel })}
+                groups={categoryGroups}
+                currency={currency}
+                onPressTransaction={openEditor}
+              />
             </>
           )}
 
@@ -369,6 +410,7 @@ export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMo
 
           {subView === 'month' && (
             <>
+              <Text style={styles.monthHint}>{t('calendar.monthHint')}</Text>
               {monthSummaries.map((ms) => {
                 const isCurrentMonth = ms.year === year && ms.month === month;
                 const hasData = ms.totalIncome > 0 || ms.totalExpense > 0;
@@ -376,20 +418,24 @@ export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMo
                 const expenseWidth = Math.round((ms.totalExpense / maxMonthAmount) * 100);
 
                 return (
-                  <Card
-                    key={`${ms.year}-${ms.month}`}
-                    style={[styles.monthCard, isCurrentMonth && styles.monthCardCurrent]}
+                  <View key={`${ms.year}-${ms.month}`} style={styles.monthBlock}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: isCurrentMonth }}
+                    activeOpacity={0.8}
+                    onPress={() => onSelectMonth(ms.month)}
                   >
+                  <Card style={[styles.monthCard, isCurrentMonth && styles.monthCardCurrent]}>
                     <View style={styles.monthCardRow}>
-                      <Text style={[styles.monthCardLabel, isCurrentMonth && styles.monthCardLabelCurrent]}>
+                      <Text style={[styles.monthCardLabel, isCurrentMonth && styles.monthCardLabelCurrent]} numberOfLines={1}>
                         {monthNames[ms.month - 1]}
                       </Text>
                       <View style={styles.monthBarsContainer}>
                         <View style={styles.monthBarTrack}>
-                          <View style={[styles.monthBar, styles.incomeBar, { width: `${incomeWidth}%` }]} />
+                          {ms.totalIncome > 0 && <View style={[styles.monthBar, styles.incomeBar, { width: `${incomeWidth}%` }]} />}
                         </View>
                         <View style={styles.monthBarTrack}>
-                          <View style={[styles.monthBar, styles.expenseBar, { width: `${expenseWidth}%` }]} />
+                          {ms.totalExpense > 0 && <View style={[styles.monthBar, styles.expenseBar, { width: `${expenseWidth}%` }]} />}
                         </View>
                       </View>
                       <View style={styles.monthAmounts}>
@@ -410,14 +456,32 @@ export function FinancialCalendar({ year, month, currency, onPrevMonth, onNextMo
                           <Text style={styles.monthAmountEmpty}>—</Text>
                         )}
                       </View>
+                      <MaterialIcons
+                        name={isCurrentMonth ? 'expand-less' : 'expand-more'}
+                        size={18}
+                        color={theme.textSecondary}
+                      />
                     </View>
                   </Card>
+                  </TouchableOpacity>
+                  {isCurrentMonth && (isMonthReady ? (
+                    <MonthCategoryList
+                      title={t('calendar.categoriesInMonth', { month: monthLabel })}
+                      groups={categoryGroups}
+                      currency={currency}
+                      onPressTransaction={openEditor}
+                    />
+                  ) : (
+                    <ActivityIndicator color={Colors.primaryStrong} />
+                  ))}
+                  </View>
                 );
               })}
             </>
           )}
         </>
       )}
+      {editor}
     </View>
   );
 }

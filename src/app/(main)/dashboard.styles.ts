@@ -571,6 +571,11 @@ export const createDashboardStyles = (theme: typeof Colors.light) =>
       color: theme.textSecondary,
       marginTop: 3,
     },
+    expandedEmptyText: {
+      fontSize: 12,
+      color: theme.textSecondary,
+      paddingVertical: 10,
+    },
   });
 
 export type DashboardStyles = ReturnType<typeof createDashboardStyles>;

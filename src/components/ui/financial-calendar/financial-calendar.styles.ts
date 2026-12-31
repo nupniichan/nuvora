@@ -281,6 +281,13 @@ export const createFinancialCalendarStyles = (theme: typeof Colors.light) =>
       fontSize: 11,
       fontWeight: '600',
     },
+    monthBlock: {
+      gap: 8,
+    },
+    monthHint: {
+      fontSize: 12,
+      color: theme.textSecondary,
+    },
     monthCard: {
       padding: 10,
     },
@@ -294,7 +301,7 @@ export const createFinancialCalendarStyles = (theme: typeof Colors.light) =>
       gap: 10,
     },
     monthCardLabel: {
-      width: 36,
+      width: 58,
       fontSize: 12,
       fontWeight: '700',
       color: theme.textSecondary,

@@ -44,6 +44,13 @@ export const createChartsStyles = (theme: typeof Colors.light) =>
     gap: 10,
     marginTop: 4,
   },
+  breakdownItem: {
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  breakdownItemExpanded: {
+    backgroundColor: theme.backgroundSelected,
+  },
   breakdownRow: {
     minHeight: 48,
     borderRadius: 12,
@@ -53,7 +60,13 @@ export const createChartsStyles = (theme: typeof Colors.light) =>
     alignItems: 'center',
     gap: 8,
   },
-  selectedBreakdown: { backgroundColor: Colors.primaryFaded },
+  expandedContent: {
+    paddingLeft: 36,
+    paddingRight: 8,
+    paddingBottom: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.border,
+  },
   donut: { width: 208, height: 208, alignSelf: 'center' },
   donutCenter: { pointerEvents: 'none', position: 'absolute', top: 52, left: 52, width: 104, height: 104, alignItems: 'center', justifyContent: 'center', gap: 4 },
   donutValue: { fontSize: 32, fontWeight: '800', color: Colors.primaryStrong },

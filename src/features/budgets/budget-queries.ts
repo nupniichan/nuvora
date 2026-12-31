@@ -8,6 +8,8 @@ import { generateUUID } from '@/shared/uuid';
 import { getMonthlyLimit } from './monthly-limits';
 
 export const GOAL_COMPLETION_CATEGORY_ID = 'goal_completion';
+export const UNCATEGORIZED_INCOME_ID = 'uncategorized_income';
+export const UNCATEGORIZED_EXPENSE_ID = 'uncategorized_expense';
 
 export interface CategoryIncomeSummary {
   categoryId: string;
@@ -346,7 +348,7 @@ export async function getMonthlySnapshot(
 
   if (uncategorizedIncome > 0) {
     incomeCategories.push({
-      categoryId: 'uncategorized_income',
+      categoryId: UNCATEGORIZED_INCOME_ID,
       categoryName: 'Chưa phân loại',
       categoryIcon: 'help-outline',
       categoryColor: '#78909C',
@@ -391,7 +393,7 @@ export async function getMonthlySnapshot(
 
   if (uncategorizedExpense > 0) {
     expenseCategories.push({
-      categoryId: 'uncategorized_expense',
+      categoryId: UNCATEGORIZED_EXPENSE_ID,
       categoryName: 'Chưa phân loại',
       categoryIcon: 'help-outline',
       categoryColor: '#78909C',

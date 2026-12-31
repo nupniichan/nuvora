@@ -21,46 +21,24 @@ export function DashboardQuickActions({
 
   const actions = [
     {
-      icon: 'add' as const,
-      label: t('transactions.quickAdd', { defaultValue: 'Thêm thu chi' }),
-      route: '/(modal)/add-transaction',
-      color: Colors.primary,
-      ink: Colors.primaryStrong,
-    },
-    {
       icon: 'savings' as const,
       label: t('funds.shortcut', { defaultValue: 'Quỹ tiết kiệm' }),
       route: '/(modal)/manage-funds',
-      color: theme.backgroundElement,
-      ink: theme.textSecondary,
-    },
-    {
-      icon: 'donut-small' as const,
-      label: t('navigation.plans', { defaultValue: 'Kế hoạch' }),
-      route: '/(main)/budgets',
-      color: theme.backgroundElement,
-      ink: theme.textSecondary,
     },
     {
       icon: 'tune' as const,
       label: t('monthlyLimit.shortcut', { defaultValue: 'Hạn mức' }),
       route: '/(modal)/manage-budget',
-      color: theme.backgroundElement,
-      ink: theme.textSecondary,
     },
     {
       icon: 'outlined-flag' as const,
-      label: t('dashboard.goals', { defaultValue: 'Mục tiêu' }),
+      label: t('goals.shortcut', { defaultValue: 'Mục tiêu' }),
       route: '/(modal)/manage-goals',
-      color: theme.backgroundElement,
-      ink: theme.textSecondary,
     },
     {
       icon: 'event-repeat' as const,
       label: t('dashboard.recurringShortcut', { defaultValue: 'Định kỳ' }),
       route: '/(modal)/manage-recurring',
-      color: theme.backgroundElement,
-      ink: theme.textSecondary,
     },
   ] as const;
 
@@ -78,10 +56,10 @@ export function DashboardQuickActions({
             style={[
               styles.shortcutIcon,
               compact && styles.compactShortcutIcon,
-              { backgroundColor: action.color },
+              { backgroundColor: theme.backgroundElement },
             ]}
           >
-            <MaterialIcons name={action.icon} size={24} color={action.ink} />
+            <MaterialIcons name={action.icon} size={24} color={theme.textSecondary} />
           </View>
           <Text style={styles.shortcutLabel}>{action.label}</Text>
         </TouchableOpacity>
