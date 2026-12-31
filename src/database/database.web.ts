@@ -1,13 +1,49 @@
+import { decryptAesGcm, encryptAesGcm } from '@/services/security/crypto.web';
+
 const STORAGE_KEY = 'nuvora_web_db_tables';
+const DEK_HEX_PATTERN = /^[0-9a-f]{64}$/i;
+
+interface EncryptedTableStore {
+  format: 'nuvora-web-db';
+  version: 1;
+  ciphertextHex: string;
+  nonceHex: string;
+  authTagHex: string;
+}
+
+type TableRow = Record<string, unknown>;
 
 interface TableStore {
-  [table: string]: any[];
+  [table: string]: TableRow[];
+}
+
+function parseLiteral(value: string): string | number | null {
+  const trimmed = value.trim();
+  if (/^NULL$/i.test(trimmed)) return null;
+  if (/^'.*'$/.test(trimmed)) return trimmed.slice(1, -1);
+  const num = Number(trimmed);
+  return Number.isNaN(num) ? trimmed : num;
+}
+
+function compareValues(actual: unknown, op: string, expected: unknown): boolean {
+  if (op === '=') return actual === expected;
+  if (actual === null || actual === undefined || expected === null || expected === undefined) {
+    return false;
+  }
+  if (op === '>=') return (actual as string | number) >= (expected as string | number);
+  if (op === '<=') return (actual as string | number) <= (expected as string | number);
+  if (op === '>') return (actual as string | number) > (expected as string | number);
+  if (op === '<') return (actual as string | number) < (expected as string | number);
+  return false;
 }
 
 class WebSQLiteDatabase {
   private exclusiveQueue: Promise<void> = Promise.resolve();
   private exclusiveActive = false;
   private persist = true;
+  private keyHex: string | null = null;
+  private persistenceQueue: Promise<void> = Promise.resolve();
+  private revision = 0;
   private tables: TableStore = {
     app_settings: [],
     accounts: [],
@@ -24,48 +60,90 @@ class WebSQLiteDatabase {
     funds: [],
   };
 
-  constructor(loadStorage = true) {
-    if (loadStorage) this.loadFromStorage();
-  }
-
-  private loadFromStorage() {
+  async initializeStorage(keyHex: string): Promise<void> {
+    this.keyHex = keyHex;
     if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        const raw = window.localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          this.tables = { ...this.tables, ...parsed };
-        }
-      } catch (e) {
-        console.warn('Failed to load web database from localStorage', e);
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const stored: unknown = JSON.parse(raw);
+      const encrypted = typeof stored === 'object' && stored !== null && 'format' in stored;
+      let tables: unknown = stored;
+      if (encrypted) {
+        const envelope = stored as EncryptedTableStore;
+        if (
+          envelope.format !== 'nuvora-web-db' || envelope.version !== 1 ||
+          typeof envelope.ciphertextHex !== 'string' ||
+          !/^[0-9a-f]+$/i.test(envelope.ciphertextHex) ||
+          !/^[0-9a-f]{24}$/i.test(envelope.nonceHex) ||
+          !/^[0-9a-f]{32}$/i.test(envelope.authTagHex)
+        ) throw new Error('Invalid encrypted web database.');
+        tables = JSON.parse(await decryptAesGcm(
+          envelope.ciphertextHex, keyHex, envelope.nonceHex, envelope.authTagHex
+        ));
       }
+      if (!tables || typeof tables !== 'object' || Array.isArray(tables)) {
+        throw new Error('Invalid web database tables.');
+      }
+      for (const [name, rows] of Object.entries(tables)) {
+        if (!Object.hasOwn(this.tables, name) || !Array.isArray(rows) ||
+          rows.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) {
+          throw new Error('Invalid web database tables.');
+        }
+      }
+      this.tables = { ...this.tables, ...tables as TableStore };
+      // A legacy plaintext store is replaced only after the user has supplied
+      // the DEK and encryption plus durable storage both succeed.
+      if (!encrypted) await this.saveToStorage();
     }
   }
 
-  private saveToStorage(tables = this.tables, requirePersist = false) {
+  private async saveToStorage(tables = this.tables): Promise<void> {
     if (!this.persist) return;
     if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tables));
-      } catch (e) {
-        if (requirePersist) throw e;
-        console.warn('Failed to save web database to localStorage', e);
-      }
+      const keyHex = this.keyHex;
+      if (!keyHex) throw new Error('Web database must be unlocked before persistence.');
+      const plaintext = JSON.stringify(tables);
+      const operation = this.persistenceQueue.then(async () => {
+        const encrypted = await encryptAesGcm(plaintext, keyHex);
+        const envelope: EncryptedTableStore = {
+          format: 'nuvora-web-db', version: 1, ...encrypted,
+        };
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+      });
+      this.persistenceQueue = operation.catch(() => undefined);
+      await operation;
     }
   }
 
-  async execAsync(sql: string): Promise<void> {
-
+  async execAsync(_sql: string): Promise<void> {
     return;
   }
 
-  async runAsync(sql: string, params: any[] = []): Promise<{ lastInsertRowId: number; changes: number }> {
+  async runAsync(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<{ lastInsertRowId: number; changes: number }> {
     if (this.exclusiveActive) throw new Error('database is locked');
+    const previousTables = this.persist ? structuredClone(this.tables) : null;
+    try {
+      return await this.runStatementAsync(sql, params);
+    } catch (error) {
+      if (previousTables) this.tables = previousTables;
+      throw error;
+    }
+  }
+
+  private async runStatementAsync(
+    sql: string,
+    params: unknown[]
+  ): Promise<{ lastInsertRowId: number; changes: number }> {
     const trimmed = sql.trim();
     let changes = 0;
 
     if (/^INSERT/i.test(trimmed)) {
-      const match = trimmed.match(/INSERT(?:\s+OR\s+REPLACE)?\s+INTO\s+([a-zA-Z0-9_]+)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)/i);
+      const match = trimmed.match(
+        /INSERT(?:\s+OR\s+REPLACE)?\s+INTO\s+([a-zA-Z0-9_]+)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)/i
+      );
       if (match) {
         const tableName = match[1].toLowerCase();
         const columns = match[2].split(',').map((c) => c.trim());
@@ -75,7 +153,7 @@ class WebSQLiteDatabase {
           this.tables[tableName] = [];
         }
 
-        const row: Record<string, any> = {};
+        const row: TableRow = {};
         let paramIdx = 0;
 
         for (let i = 0; i < columns.length; i++) {
@@ -83,20 +161,16 @@ class WebSQLiteDatabase {
           const valExpr = rawValues[i];
           if (valExpr === '?') {
             row[col] = params[paramIdx++];
-          } else if (/^'.*'$/.test(valExpr)) {
-            row[col] = valExpr.slice(1, -1);
-          } else if (/^NULL$/i.test(valExpr)) {
-            row[col] = null;
-          } else if (!isNaN(Number(valExpr))) {
-            row[col] = Number(valExpr);
           } else {
-            row[col] = valExpr;
+            row[col] = parseLiteral(valExpr);
           }
         }
 
         const primaryKey = row.id ? 'id' : row.key ? 'key' : null;
         if (primaryKey) {
-          const existingIdx = this.tables[tableName].findIndex((r) => r[primaryKey] === row[primaryKey]);
+          const existingIdx = this.tables[tableName].findIndex(
+            (r) => r[primaryKey] === row[primaryKey]
+          );
           if (existingIdx >= 0) {
             this.tables[tableName][existingIdx] = { ...this.tables[tableName][existingIdx], ...row };
           } else {
@@ -107,11 +181,9 @@ class WebSQLiteDatabase {
         }
 
         changes = 1;
-        this.saveToStorage();
+        await this.saveToStorage();
       }
-    }
-
-    else if (/^UPDATE/i.test(trimmed)) {
+    } else if (/^UPDATE/i.test(trimmed)) {
       const updateMatch = trimmed
         .replace(/;$/, '')
         .match(/^UPDATE\s+([a-zA-Z0-9_]+)\s+SET\s+([\s\S]+)$/i);
@@ -133,22 +205,18 @@ class WebSQLiteDatabase {
           const whereParams = params.slice(setParamCount);
           const whereConditions = whereClause?.split(/\s+AND\s+/i) ?? [];
 
-          const parseLiteral = (value: string): unknown => {
-            const normalized = value.trim().replace(/^'|'$/g, '');
-            return Number.isNaN(Number(normalized)) ? normalized : Number(normalized);
-          };
-
           this.tables[tableName] = this.tables[tableName].map((row) => {
             let whereParamIndex = 0;
             const matchesWhere = whereConditions.every((condition) => {
-              const parameterMatch = condition.match(
+              const trimmedCond = condition.trim();
+              const parameterMatch = trimmedCond.match(
                 /^(?:[a-zA-Z0-9_]+\.)?([a-zA-Z0-9_]+)\s*=\s*\?$/
               );
               if (parameterMatch) {
                 return row[parameterMatch[1]] === whereParams[whereParamIndex++];
               }
 
-              const literalMatch = condition.match(
+              const literalMatch = trimmedCond.match(
                 /^(?:[a-zA-Z0-9_]+\.)?([a-zA-Z0-9_]+)\s*=\s*(.+)$/
               );
               return literalMatch
@@ -158,7 +226,7 @@ class WebSQLiteDatabase {
 
             if (!matchesWhere) return row;
 
-            const updated = { ...row };
+            const updated: TableRow = { ...row };
             let setParamIndex = 0;
             for (const assignment of assignments) {
               const plusMatch = assignment.match(/([a-zA-Z0-9_]+)\s*=\s*\1\s*\+\s*\?/);
@@ -184,38 +252,59 @@ class WebSQLiteDatabase {
             return updated;
           });
 
-          this.saveToStorage();
+          await this.saveToStorage();
         }
       }
-    }
-
-    else if (/^DELETE/i.test(trimmed)) {
-      const deleteMatch = trimmed.match(/DELETE\s+FROM\s+([a-zA-Z0-9_]+)(?:\s+WHERE\s+([a-zA-Z0-9_.]+)\s*=\s*\?)?/i);
+    } else if (/^DELETE/i.test(trimmed)) {
+      const deleteMatch = trimmed
+        .replace(/;$/, '')
+        .match(/^DELETE\s+FROM\s+([a-zA-Z0-9_]+)(?:\s+WHERE\s+([\s\S]+))?$/i);
       if (deleteMatch) {
         const tableName = deleteMatch[1].toLowerCase();
-        const colName = (deleteMatch[2] || 'id').replace(/^[a-zA-Z0-9_]+\./, '');
-        const targetVal = params[0];
+        const whereClause = deleteMatch[2]?.trim();
         if (this.tables[tableName]) {
           const initialLen = this.tables[tableName].length;
-          this.tables[tableName] = deleteMatch[2]
-            ? this.tables[tableName].filter((r) => r[colName] !== targetVal)
-            : [];
+          if (!whereClause) {
+            this.tables[tableName] = [];
+          } else {
+            const whereConditions = whereClause.split(/\s+AND\s+/i);
+            this.tables[tableName] = this.tables[tableName].filter((row) => {
+              let whereParamIndex = 0;
+              const matchesWhere = whereConditions.every((condition) => {
+                const trimmedCond = condition.trim();
+                const parameterMatch = trimmedCond.match(
+                  /^(?:[a-zA-Z0-9_]+\.)?([a-zA-Z0-9_]+)\s*=\s*\?$/
+                );
+                if (parameterMatch) {
+                  return row[parameterMatch[1]] === params[whereParamIndex++];
+                }
+                const literalMatch = trimmedCond.match(
+                  /^(?:[a-zA-Z0-9_]+\.)?([a-zA-Z0-9_]+)\s*=\s*(.+)$/
+                );
+                return literalMatch
+                  ? row[literalMatch[1]] === parseLiteral(literalMatch[2])
+                  : false;
+              });
+              return !matchesWhere;
+            });
+          }
           changes = initialLen - this.tables[tableName].length;
-          this.saveToStorage();
+          await this.saveToStorage();
         }
       }
     }
 
+    if (changes > 0) this.revision += 1;
     return { lastInsertRowId: 1, changes };
   }
 
-  async getAllAsync<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+  async getAllAsync<T = TableRow>(sql: string, params: unknown[] = []): Promise<T[]> {
     const trimmed = sql.trim();
     const fromMatch = trimmed.match(/FROM\s+([a-zA-Z0-9_]+)/i);
     if (!fromMatch) return [];
 
     const tableName = fromMatch[1].toLowerCase();
-    let rows: any[] = [...(this.tables[tableName] || [])];
+    let rows: TableRow[] = [...(this.tables[tableName] || [])];
 
     if (/JOIN\s+categories/i.test(trimmed)) {
       const categories = this.tables.categories || [];
@@ -236,18 +325,30 @@ class WebSQLiteDatabase {
     }
 
     if (/JOIN\s+category_groups/i.test(trimmed) && !/JOIN\s+categories/i.test(trimmed)) {
+      const isLeftJoin = /LEFT\s+(?:OUTER\s+)?JOIN\s+category_groups/i.test(trimmed);
       const groups = this.tables.category_groups || [];
-      rows = rows
-        .map((r) => {
-          const grp = groups.find((g) => g.id === r.group_id);
-          if (!grp) return null;
-          return {
-            ...r,
-            group_name: grp.name,
-            group_type: grp.type,
-          };
-        })
-        .filter(Boolean);
+      const joined: TableRow[] = [];
+      for (const r of rows) {
+        const grp = groups.find((g) => g.id === r.group_id);
+        if (!grp) {
+          if (isLeftJoin) {
+            joined.push({
+              ...r,
+              group_name: null,
+              group_type: null,
+              group_is_archived: 0,
+            });
+          }
+          continue;
+        }
+        joined.push({
+          ...r,
+          group_name: grp.name,
+          group_type: grp.type,
+          group_is_archived: grp.is_archived ?? 0,
+        });
+      }
+      rows = joined;
     }
 
     if (tableName === 'recurring_rules' && /JOIN\s+accounts/i.test(trimmed)) {
@@ -286,91 +387,87 @@ class WebSQLiteDatabase {
       });
     }
 
-    if (/WHERE/i.test(trimmed)) {
-      let pIdx = 0;
-      if (/\bkey\s*=\s*\?/i.test(trimmed)) {
-        const key = params[pIdx++];
-        rows = rows.filter((row) => row.key === key);
+    const resolveColumn = (alias: string | undefined, col: string): string => {
+      if (alias?.toLowerCase() === 'cg' && col === 'type') return 'group_type';
+      if (alias?.toLowerCase() === 'cg' && col === 'is_archived') return 'group_is_archived';
+      return col;
+    };
+
+    const getRowValue = (row: TableRow, col: string): unknown => {
+      if (col === 'is_archived' || col === 'is_deleted' || col === 'group_is_archived') {
+        return row[col] ?? 0;
       }
-      if (/status\s*=\s*'pending'/i.test(trimmed)) {
-        rows = rows.filter((r) => r.status === 'pending');
+      if (col === 'status' && tableName === 'transactions') {
+        return row[col] ?? 'confirmed';
       }
-      if (/recurring_rule_id\s*=\s*\?\s*AND\s*scheduled_date\s*=\s*\?/i.test(trimmed)) {
-        const ruleId = params[pIdx++];
-        const sDate = params[pIdx++];
-        rows = rows.filter((r) => r.recurring_rule_id === ruleId && r.scheduled_date === sDate);
-      }
-      if (/cg\.type\s*=\s*\?/i.test(trimmed)) {
-        const grpType = params[pIdx++];
-        rows = rows.filter((r) => r.group_type === grpType);
-      }
-      if (/is_archived\s*=\s*0/i.test(trimmed)) {
-        rows = rows.filter((r) => !r.is_archived || r.is_archived === 0);
-      }
-      if (/is_deleted\s*=\s*0/i.test(trimmed)) {
-        rows = rows.filter((r) => !r.is_deleted || r.is_deleted === 0);
-      }
-      if (/is_active\s*=\s*1/i.test(trimmed)) {
-        rows = rows.filter((r) => r.is_active === 1);
-      }
-      if (/(?:ba\.)?budget_id\s*=\s*\?/i.test(trimmed)) {
-        const targetBudgetId = params[pIdx++];
-        rows = rows.filter((r) => r.budget_id === targetBudgetId);
-      }
-      if (/occurrence_id\s*=\s*\?/i.test(trimmed)) {
-        const occId = params[pIdx++];
-        rows = rows.filter((r) => r.occurrence_id === occId);
-      }
-      if (/group_id\s*=\s*\?/i.test(trimmed)) {
-        const grpId = params[pIdx++];
-        rows = rows.filter((r) => r.group_id === grpId);
-      }
-      if (/goal_id\s*=\s*\?/i.test(trimmed)) {
-        const gId = params[pIdx++];
-        rows = rows.filter((r) => r.goal_id === gId);
-      }
-      if (/(?:^|\s|\.)id\s*=\s*\?/i.test(trimmed)) {
-        const targetId = params[pIdx++];
-        rows = rows.filter((r) => r.id === targetId);
-      }
-      if (/\(account_id\s*=\s*\?\s*OR\s*to_account_id\s*=\s*\?\)/i.test(trimmed)) {
-        const accId1 = params[pIdx++];
-        const accId2 = params[pIdx++];
-        rows = rows.filter((r) => r.account_id === accId1 || r.to_account_id === accId2);
-      }
-      if (/\(fund_id\s*=\s*\?\s*OR\s*to_fund_id\s*=\s*\?\)/i.test(trimmed)) {
-        const fId1 = params[pIdx++];
-        const fId2 = params[pIdx++];
-        rows = rows.filter((r) => r.fund_id === fId1 || r.to_fund_id === fId2);
-      }
-      if (/fund_id\s*=\s*\?/i.test(trimmed) && !/to_fund_id/i.test(trimmed)) {
-        const fId = params[pIdx++];
-        rows = rows.filter((r) => r.fund_id === fId);
-      }
-      if (/category_id\s*=\s*\?/i.test(trimmed)) {
-        const catId = params[pIdx++];
-        rows = rows.filter((r) => r.category_id === catId);
-      }
-      if (!/cg\.type\s*=\s*\?/i.test(trimmed) && /type\s*=\s*\?/i.test(trimmed)) {
-        const typeVal = params[pIdx++];
-        rows = rows.filter((r) => r.type === typeVal);
-      } else if (/type\s*=\s*'expense'/i.test(trimmed)) {
-        rows = rows.filter((r) => r.type === 'expense');
-      }
-      if (/date\s*>=\s*\?/i.test(trimmed)) {
-        const startDate = params[pIdx++];
-        rows = rows.filter((r) => r.date >= startDate);
-      }
-      if (/date\s*<=\s*\?/i.test(trimmed)) {
-        const endDate = params[pIdx++];
-        rows = rows.filter((r) => r.date <= endDate);
+      return row[col];
+    };
+
+    let pIdx = 0;
+    const whereMatch = trimmed.match(
+      /\bWHERE\s+([\s\S]+?)(?=\s+(?:GROUP\s+BY|ORDER\s+BY|LIMIT)\b|;?\s*$)/i
+    );
+
+    if (whereMatch) {
+      const conditions = whereMatch[1].trim().split(/\s+AND\s+/i);
+
+      for (const rawCondition of conditions) {
+        const condition = rawCondition.trim();
+
+        const orParamMatch = condition.match(
+          /^\(\s*(?:([a-zA-Z0-9_]+)\.)?([a-zA-Z0-9_]+)\s*=\s*\?\s+OR\s+(?:([a-zA-Z0-9_]+)\.)?([a-zA-Z0-9_]+)\s*=\s*\?\s*\)$/i
+        );
+        if (orParamMatch) {
+          const col1 = resolveColumn(orParamMatch[1], orParamMatch[2]);
+          const col2 = resolveColumn(orParamMatch[3], orParamMatch[4]);
+          const val1 = params[pIdx++];
+          const val2 = params[pIdx++];
+          rows = rows.filter(
+            (r) => getRowValue(r, col1) === val1 || getRowValue(r, col2) === val2
+          );
+          continue;
+        }
+
+        const inMatch = condition.match(
+          /^(?:([a-zA-Z0-9_]+)\.)?([a-zA-Z0-9_]+)\s+IN\s*\(([^)]+)\)$/i
+        );
+        if (inMatch) {
+          const col = resolveColumn(inMatch[1], inMatch[2]);
+          const items = inMatch[3].split(',').map((item) => item.trim());
+          const allowed = new Set<unknown>(
+            items.map((item) => (item === '?' ? params[pIdx++] : parseLiteral(item)))
+          );
+          rows = rows.filter((r) => allowed.has(getRowValue(r, col)));
+          continue;
+        }
+
+        const paramCmpMatch = condition.match(
+          /^(?:([a-zA-Z0-9_]+)\.)?([a-zA-Z0-9_]+)\s*(>=|<=|>|<|=)\s*\?$/i
+        );
+        if (paramCmpMatch) {
+          const col = resolveColumn(paramCmpMatch[1], paramCmpMatch[2]);
+          const op = paramCmpMatch[3];
+          const val = params[pIdx++];
+          rows = rows.filter((r) => compareValues(getRowValue(r, col), op, val));
+          continue;
+        }
+
+        const literalCmpMatch = condition.match(
+          /^(?:([a-zA-Z0-9_]+)\.)?([a-zA-Z0-9_]+)\s*(>=|<=|>|<|=)\s*(.+)$/i
+        );
+        if (literalCmpMatch) {
+          const col = resolveColumn(literalCmpMatch[1], literalCmpMatch[2]);
+          const op = literalCmpMatch[3];
+          const val = parseLiteral(literalCmpMatch[4]);
+          rows = rows.filter((r) => compareValues(getRowValue(r, col), op, val));
+        }
       }
     }
 
     if (/GROUP\s+BY\s+category_id/i.test(trimmed)) {
       const groupMap = new Map<string, number>();
       for (const row of rows) {
-        if (row.category_id) {
+        if (typeof row.category_id === 'string' && row.category_id) {
           const current = groupMap.get(row.category_id) || 0;
           groupMap.set(row.category_id, current + (Number(row.amount) || 0));
         }
@@ -382,44 +479,96 @@ class WebSQLiteDatabase {
       return aggregated as unknown as T[];
     }
 
+    if (/SUM\(amount\)\s+as\s+total_spent/i.test(trimmed)) {
+      const total_spent = rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+      return [{ total_spent }] as unknown as T[];
+    }
+
+    if (/COUNT\(\*\)\s+as\s+count/i.test(trimmed)) {
+      return [{ count: rows.length }] as unknown as T[];
+    }
+
     if (/ORDER\s+BY/i.test(trimmed)) {
       if (/sort_order\s+ASC/i.test(trimmed)) {
-        rows.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || (a.name || a.category_name || '').localeCompare(b.name || b.category_name || ''));
-      } else if (/created_at\s+DESC/i.test(trimmed)) {
-        rows.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+        rows.sort(
+          (a, b) =>
+            (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) ||
+            String(a.name || a.category_name || '').localeCompare(
+              String(b.name || b.category_name || '')
+            )
+        );
+      } else if (/sort_order\s+DESC/i.test(trimmed)) {
+        rows.sort((a, b) => (Number(b.sort_order) || 0) - (Number(a.sort_order) || 0));
+      } else if (/created_at\s+DESC/i.test(trimmed) && !/date\s+DESC/i.test(trimmed)) {
+        rows.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
       } else if (/date\s+DESC,\s*created_at\s+DESC/i.test(trimmed)) {
-        rows.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created_at || '').localeCompare(a.created_at || ''));
+        rows.sort(
+          (a, b) =>
+            String(b.date || '').localeCompare(String(a.date || '')) ||
+            String(b.created_at || '').localeCompare(String(a.created_at || ''))
+        );
+      } else if (/scheduled_date\s+ASC/i.test(trimmed)) {
+        rows.sort((a, b) =>
+          String(a.scheduled_date || '').localeCompare(String(b.scheduled_date || ''))
+        );
       }
     }
 
-    const limitMatch = trimmed.match(/LIMIT\s+(\d+)/i);
-    if (limitMatch) {
-      const limit = parseInt(limitMatch[1], 10);
-      rows = rows.slice(0, limit);
+    const limitParamMatch = trimmed.match(/\bLIMIT\s+\?/i);
+    if (limitParamMatch) {
+      const limit = Number(params[pIdx++]);
+      if (Number.isFinite(limit) && limit >= 0) {
+        rows = rows.slice(0, limit);
+      }
+    } else {
+      const limitMatch = trimmed.match(/\bLIMIT\s+(\d+)/i);
+      if (limitMatch) {
+        const limit = parseInt(limitMatch[1], 10);
+        rows = rows.slice(0, limit);
+      }
     }
 
     return rows as T[];
   }
 
-  async getFirstAsync<T = any>(sql: string, params: any[] = []): Promise<T | null> {
+  async getFirstAsync<T = TableRow>(sql: string, params: unknown[] = []): Promise<T | null> {
     const results = await this.getAllAsync<T>(sql, params);
     return results.length > 0 ? results[0] : null;
   }
 
   async withTransactionAsync(cb: () => Promise<void>): Promise<void> {
-    await cb();
+    const previousTables = structuredClone(this.tables);
+    const previousRevision = this.revision;
+    const previousPersist = this.persist;
+    this.persist = false;
+    try {
+      await cb();
+      this.persist = previousPersist;
+      if (this.revision !== previousRevision) await this.saveToStorage();
+    } catch (error) {
+      this.tables = previousTables;
+      this.revision = previousRevision;
+      throw error;
+    } finally {
+      this.persist = previousPersist;
+    }
   }
 
-  async withExclusiveTransactionAsync(cb: (txn: WebSQLiteDatabase) => Promise<void>): Promise<void> {
+  async withExclusiveTransactionAsync(
+    cb: (txn: WebSQLiteDatabase) => Promise<void>
+  ): Promise<void> {
     const operation = this.exclusiveQueue.then(async () => {
       this.exclusiveActive = true;
-      const txn = new WebSQLiteDatabase(false);
+      const txn = new WebSQLiteDatabase();
       txn.tables = structuredClone(this.tables);
       txn.persist = false;
       try {
         await cb(txn);
-        this.saveToStorage(txn.tables, true);
-        this.tables = txn.tables;
+        if (txn.revision > 0) {
+          await this.saveToStorage(txn.tables);
+          this.tables = txn.tables;
+          this.revision += 1;
+        }
       } finally {
         this.exclusiveActive = false;
       }
@@ -430,36 +579,81 @@ class WebSQLiteDatabase {
 
   async closeAsync(): Promise<void> {
     await this.exclusiveQueue;
+    await this.persistenceQueue;
     this.persist = false;
+    this.keyHex = null;
+    this.tables = {};
   }
 }
 
 let dbInstance: WebSQLiteDatabase | null = null;
+let databaseGeneration = 0;
+let closingDatabase: Promise<void> = Promise.resolve();
+let initialization: { keyHex: string; promise: Promise<WebSQLiteDatabase> } | null = null;
 
-export async function initDatabase(dekKeyHex?: string): Promise<any> {
+export async function initDatabase(dekKeyHex: string): Promise<WebSQLiteDatabase> {
+  if (!DEK_HEX_PATTERN.test(dekKeyHex ?? '')) {
+    throw new Error('Invalid or missing database encryption key.');
+  }
+  await closingDatabase;
+  if (dbInstance) return dbInstance;
+  if (initialization) {
+    if (initialization.keyHex !== dekKeyHex) throw new Error('Database initialization is in progress.');
+    return initialization.promise;
+  }
+  const generation = databaseGeneration;
+  const promise = (async () => {
+    const database = new WebSQLiteDatabase();
+    await database.initializeStorage(dekKeyHex);
+    if (generation !== databaseGeneration) {
+      await database.closeAsync();
+      throw new Error('Database initialization was cancelled.');
+    }
+    dbInstance = database;
+    return database;
+  })();
+  initialization = { keyHex: dekKeyHex, promise };
+  try {
+    return await promise;
+  } finally {
+    if (initialization?.promise === promise) initialization = null;
+  }
+}
+
+export function getDatabase(): WebSQLiteDatabase {
   if (!dbInstance) {
+    // Domain unit tests use the adapter without a browser, purely in memory.
+    // Browsers always require the authenticated initialization path.
+    if (typeof window !== 'undefined' && window.localStorage) {
+      throw new Error('Database has not been initialized. Call initDatabase first.');
+    }
     dbInstance = new WebSQLiteDatabase();
   }
   return dbInstance;
 }
 
-export function getDatabase(): any {
-  if (!dbInstance) {
-    dbInstance = new WebSQLiteDatabase();
-  }
-  return dbInstance;
-}
-
-export async function withGoalTransaction(task: (txn: WebSQLiteDatabase) => Promise<void>): Promise<void> {
+export async function withWriteTransaction(
+  task: (txn: WebSQLiteDatabase) => Promise<void>
+): Promise<void> {
   await getDatabase().withExclusiveTransactionAsync(task);
 }
 
+export const withGoalTransaction = withWriteTransaction;
+
 export async function closeDatabase(): Promise<void> {
-  await dbInstance?.closeAsync();
+  databaseGeneration += 1;
+  const database = dbInstance;
+  const opening = initialization?.promise;
   dbInstance = null;
+  const operation = closingDatabase.then(async () => {
+    await opening?.catch(() => undefined);
+    await database?.closeAsync();
+  });
+  closingDatabase = operation.catch(() => undefined);
+  await operation;
 }
 
 export async function deleteDatabase(): Promise<void> {
   await closeDatabase();
-  window.localStorage.removeItem('nuvora_web_db_tables');
+  if (typeof window !== 'undefined') window.localStorage?.removeItem(STORAGE_KEY);
 }

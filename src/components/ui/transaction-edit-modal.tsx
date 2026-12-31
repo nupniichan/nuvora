@@ -17,7 +17,6 @@ import { Button } from '@/components/ui/button';
 import { CategoryPicker } from '@/components/ui/category-picker';
 import { DatePicker } from '@/components/ui/date-picker';
 import { MoneyInput } from '@/components/ui/money-input';
-import { Colors } from '@/constants/theme';
 import { EntryType, TransactionRow } from '@/database/types';
 import { withMonthlyLimitConfirmation } from '@/features/budgets/confirm-monthly-limit';
 import { isValidTransactionDate } from '@/features/budgets/monthly-limits';
@@ -29,6 +28,7 @@ import {
   updateTransaction,
 } from '@/features/transactions/transaction-queries';
 import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
 import { appendCurrentTime, formatDateTimeISO } from '@/shared/date-utils';
 import { alertMessage, confirmAction } from '@/shared/dialog';
 import { createTransactionEditModalStyles } from './transaction-edit-modal.styles';
@@ -42,7 +42,7 @@ interface FormProps {
 
 function TransactionEditForm({ transaction, onClose, onDelete, onSaved }: FormProps) {
   const theme = useTheme();
-  const styles = createTransactionEditModalStyles(theme);
+  const styles = useThemedStyles(createTransactionEditModalStyles);
   const { t } = useTranslation();
 
   const [type, setType] = useState<EntryType>(transaction.type as EntryType);
@@ -62,24 +62,36 @@ function TransactionEditForm({ transaction, onClose, onDelete, onSaved }: FormPr
     }
     setSaving(true);
     try {
-      const savedDate = date.trim() ? appendCurrentTime(date.trim()) : formatDateTimeISO(new Date());
+      const savedDate = date.trim()
+        ? appendCurrentTime(date.trim())
+        : formatDateTimeISO(new Date());
       if (!isValidTransactionDate(savedDate)) {
         alertMessage(t('common.error'), t('monthlyLimit.invalidDate'));
         return;
       }
-      const saved = await withMonthlyLimitConfirmation((monthlyLimitApproval) => updateTransaction(transaction.id, {
-        type,
-        amount,
-        categoryId: categoryId || null,
-        note: note.trim() || null,
-        date: savedDate,
-        monthlyLimitApproval,
-      }), t);
+      const saved = await withMonthlyLimitConfirmation(
+        (monthlyLimitApproval) =>
+          updateTransaction(transaction.id, {
+            type,
+            amount,
+            categoryId: categoryId || null,
+            note: note.trim() || null,
+            date: savedDate,
+            monthlyLimitApproval,
+          }),
+        t
+      );
       if (!saved) return;
       onClose();
       await onSaved();
-    } catch (error: any) {
-      alertMessage(t('common.error'), error.message === 'goalCompletionLocked' ? t('transactions.goalCompletionLocked') : error.message || t('transactions.updateError'));
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '';
+      alertMessage(
+        t('common.error'),
+        message === 'goalCompletionLocked'
+          ? t('transactions.goalCompletionLocked')
+          : message || t('transactions.updateError')
+      );
     } finally {
       setSaving(false);
     }
@@ -92,8 +104,12 @@ function TransactionEditForm({ transaction, onClose, onDelete, onSaved }: FormPr
     >
       <View style={styles.modalHeader}>
         <Text style={styles.modalTitle}>{t('transactions.editTitle')}</Text>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('common.close')} onPress={onClose}>
-          <MaterialIcons name="close" size={22} color={Colors.light.text} />
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={t('common.close')}
+          onPress={onClose}
+        >
+          <MaterialIcons name="close" size={22} color={theme.text} />
         </TouchableOpacity>
       </View>
 
@@ -102,61 +118,65 @@ function TransactionEditForm({ transaction, onClose, onDelete, onSaved }: FormPr
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-      <View style={styles.segmentRow}>
-        <TouchableOpacity
-          style={[styles.segmentBtn, type === 'expense' && styles.activeExpense]}
-          onPress={() => setType('expense')}
-        >
-          <Text style={[styles.segmentText, type === 'expense' && styles.activeText]}>
-            {t('transactions.expense')}
-          </Text>
-        </TouchableOpacity>
+        <View style={styles.segmentRow}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: type === 'expense' }}
+            style={[styles.segmentBtn, type === 'expense' && styles.activeExpense]}
+            onPress={() => setType('expense')}
+          >
+            <Text style={[styles.segmentText, type === 'expense' && styles.activeText]}>
+              {t('transactions.expense')}
+            </Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.segmentBtn, type === 'income' && styles.activeIncome]}
-          onPress={() => setType('income')}
-        >
-          <Text style={[styles.segmentText, type === 'income' && styles.activeText]}>
-            {t('transactions.income')}
-          </Text>
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: type === 'income' }}
+            style={[styles.segmentBtn, type === 'income' && styles.activeIncome]}
+            onPress={() => setType('income')}
+          >
+            <Text style={[styles.segmentText, type === 'income' && styles.activeText]}>
+              {t('transactions.income')}
+            </Text>
+          </TouchableOpacity>
+        </View>
 
-      <MoneyInput
-        label={t('transactions.amount')}
-        currency={transaction.currency}
-        valueMinor={amount}
-        onChangeMinor={setAmount}
-      />
-
-      <View style={styles.formGroup}>
-        <DatePicker
-          mode="datetime"
-          label={t('transactions.date')}
-          value={date}
-          onChange={setDate}
-          placeholder={t('datePicker.placeholder', { defaultValue: 'Chọn ngày...' })}
+        <MoneyInput
+          label={t('transactions.amount')}
+          currency={transaction.currency}
+          valueMinor={amount}
+          onChangeMinor={setAmount}
         />
-      </View>
 
-      <CategoryPicker
-        type={type}
-        selectedCategoryId={categoryId}
-        onSelectCategory={setCategoryId}
-        allowClear
-      />
+        <View style={styles.formGroup}>
+          <DatePicker
+            mode="datetime"
+            label={t('transactions.date')}
+            value={date}
+            onChange={setDate}
+            placeholder={t('datePicker.placeholder')}
+          />
+        </View>
 
-      <View style={styles.formGroup}>
-        <Text style={styles.formLabel}>{t('transactions.note')}</Text>
-        <TextInput
-          style={styles.textInput}
-          placeholder={t('transactions.notePlaceholder')}
-          placeholderTextColor={Colors.light.textSecondary}
-          value={note}
-          onChangeText={setNote}
+        <CategoryPicker
+          type={type}
+          selectedCategoryId={categoryId}
+          onSelectCategory={setCategoryId}
+          allowClear
         />
-      </View>
-    </ScrollView>
+
+        <View style={styles.formGroup}>
+          <Text style={styles.formLabel}>{t('transactions.note')}</Text>
+          <TextInput
+            style={styles.textInput}
+            placeholder={t('transactions.notePlaceholder')}
+            placeholderTextColor={theme.textSecondary}
+            value={note}
+            onChangeText={setNote}
+          />
+        </View>
+      </ScrollView>
 
       <View style={styles.modalFooter}>
         <Button
@@ -179,12 +199,13 @@ function TransactionEditForm({ transaction, onClose, onDelete, onSaved }: FormPr
 
 /** Shared edit/delete flow, so a transaction opens the same form wherever it is listed. */
 export function useTransactionEditor(onChanged: () => void | Promise<void>) {
-  const theme = useTheme();
-  const styles = createTransactionEditModalStyles(theme);
+  const styles = useThemedStyles(createTransactionEditModalStyles);
   const { t } = useTranslation();
   const [visible, setVisible] = useState(false);
   // Kept while the sheet slides away; formKey resets the form on every open.
-  const [editing, setEditing] = useState<{ transaction: TransactionRow; formKey: number } | null>(null);
+  const [editing, setEditing] = useState<{ transaction: TransactionRow; formKey: number } | null>(
+    null
+  );
 
   const close = () => setVisible(false);
 
@@ -202,7 +223,11 @@ export function useTransactionEditor(onChanged: () => void | Promise<void>) {
   const confirmDelete = (id: string) => {
     confirmAction(
       t('transactions.deleteTitle'),
-      t(isGoalCompletionTransaction(id) ? 'transactions.deleteGoalCompletionDescription' : 'transactions.deleteDescription'),
+      t(
+        isGoalCompletionTransaction(id)
+          ? 'transactions.deleteGoalCompletionDescription'
+          : 'transactions.deleteDescription'
+      ),
       async () => {
         await deleteTransaction(id);
         close();
@@ -214,7 +239,12 @@ export function useTransactionEditor(onChanged: () => void | Promise<void>) {
   };
 
   const editor = (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={close}
+    >
       <SafeAreaView style={styles.modalRoot} edges={['top', 'left', 'right']}>
         {editing && (
           <TransactionEditForm

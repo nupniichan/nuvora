@@ -1,5 +1,21 @@
 import { getDatabase } from '@/database/database';
+import type { TransactionRow } from '@/database/types';
 import { formatYMD, getDaysInMonth } from '@/shared/date-utils';
+
+type CalendarSummaryRow = Pick<TransactionRow, 'id' | 'type' | 'amount' | 'currency' | 'date' | 'status'>;
+
+interface CalendarTransactionRow extends CalendarSummaryRow {
+  note: TransactionRow['note'];
+  category_id: TransactionRow['category_id'];
+  category_name: string | null;
+  category_icon: string | null;
+  category_color: string | null;
+  group_name: string | null;
+  categoryName?: string | null;
+  categoryIcon?: string | null;
+  categoryColor?: string | null;
+  groupName?: string | null;
+}
 
 export interface MonthSummary {
   year: number;
@@ -40,7 +56,7 @@ export async function getCalendarMonthData(
   const startDate = formatYMD(year, month, 1);
   const endDate = formatYMD(year, month, getDaysInMonth(year, month));
 
-  const rows = await db.getAllAsync<any>(
+  const rows = await db.getAllAsync<CalendarTransactionRow>(
     `SELECT
        t.id,
        t.type,
@@ -86,7 +102,7 @@ export async function getCalendarMonthData(
 
     const tx: CalendarTransaction = {
       id: String(row.id),
-      type: row.type as 'income' | 'expense',
+      type: row.type,
       amount,
       currency: row.currency,
       date: row.date,
@@ -119,7 +135,7 @@ export async function getYearMonthlySummaries(
   const startDate = `${year}-01-01`;
   const endDate = `${year}-12-31`;
 
-  const rows = await db.getAllAsync<any>(
+  const rows = await db.getAllAsync<CalendarSummaryRow>(
     `SELECT id, type, amount, currency, date, status
      FROM transactions
      WHERE date >= ? AND date <= ?;`,

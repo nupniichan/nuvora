@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import React from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 
@@ -8,6 +8,8 @@ import { AnimatedChevron, CollapsibleSection } from '@/components/ui/collapsible
 import { DonutRing } from '@/components/ui/donut-ring';
 import { Colors } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { resolveMaterialIcon } from '@/shared/material-icons';
 import { formatMoney } from '@/shared/money';
 import { createChartsStyles } from './charts.styles';
 
@@ -28,7 +30,7 @@ export interface CategoryBreakdownChartProps {
   emptyMessage?: string;
   onSelectCategory: (item: CategoryBreakdownItem) => void;
   expandedCategoryId?: string | null;
-  renderExpandedContent?: (item: CategoryBreakdownItem) => React.ReactNode;
+  renderExpandedContent?: (item: CategoryBreakdownItem) => ReactNode;
 }
 
 export function CategoryBreakdownChart({
@@ -42,7 +44,7 @@ export function CategoryBreakdownChart({
   renderExpandedContent,
 }: CategoryBreakdownChartProps) {
   const theme = useTheme();
-  const styles = createChartsStyles(theme);
+  const styles = useThemedStyles(createChartsStyles);
   const { t } = useTranslation();
   const isExpandable = Boolean(renderExpandedContent);
   const resolvedTitle = title ?? t('charts.allocation');
@@ -84,7 +86,6 @@ export function CategoryBreakdownChart({
         selectedItem={selectedItem}
         categoriesLabel={t('charts.categories')}
         trackColor={theme.backgroundElement}
-        styles={styles}
         onSelectItem={(selected) => {
           const match = activeItems.find((item) => item.id === selected.id);
           if (match) onSelectCategory(match);
@@ -119,7 +120,11 @@ export function CategoryBreakdownChart({
                 <View style={styles.breakdownLeft}>
                   <View style={[styles.legendDot, { backgroundColor: itemColor }]}>
                     {item.icon ? (
-                      <MaterialIcons name={item.icon as any} size={12} color="#FFFFFF" />
+                      <MaterialIcons
+                        name={resolveMaterialIcon(item.icon, 'category')}
+                        size={12}
+                        color={Colors.light.surface}
+                      />
                     ) : null}
                   </View>
                   <Text
@@ -181,7 +186,7 @@ export function CashflowComparisonChart({
   currency,
 }: CashflowComparisonChartProps) {
   const theme = useTheme();
-  const styles = createChartsStyles(theme);
+  const styles = useThemedStyles(createChartsStyles);
   const { t } = useTranslation();
   const maxVal = Math.max(totalIncome, totalExpense, 1);
   const incomePct = Math.min(100, Math.round((totalIncome / maxVal) * 100));

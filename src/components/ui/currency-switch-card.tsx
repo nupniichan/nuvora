@@ -5,14 +5,22 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Colors } from '@/constants/theme';
-import { convertCurrencyAmount, CurrencyConversionError, getCurrencySwitchState, switchCurrency, SwitchCurrency } from '@/features/currency/currency-conversion';
+import {
+  convertCurrencyAmount,
+  CurrencyConversionError,
+  getCurrencySwitchState,
+  switchCurrency,
+  SwitchCurrency,
+} from '@/features/currency/currency-conversion';
+import { useLocale } from '@/hooks/use-locale';
 import { formatMoney } from '@/shared/money';
 import { Button } from './button';
 import { Card } from './card';
 import { Input } from './input';
 
 export function CurrencySwitchCard() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const { localeTag } = useLocale();
   const [currency, setCurrency] = useState<string>('');
   const [balance, setBalance] = useState(0);
   const [rate, setRate] = useState('');
@@ -23,26 +31,40 @@ export function CurrencySwitchCard() {
   const [saved, setSaved] = useState(false);
   const busy = useRef(false);
 
-  useFocusEffect(useCallback(() => {
-    let active = true;
-    getCurrencySwitchState().then(state => {
-      if (!active) return;
-      setCurrency(state.account.currency);
-      setBalance(state.account.balance);
-      setRate(state.rate);
-    }).catch(() => { if (active) setError('loadError'); });
-    return () => { active = false; };
-  }, []));
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      getCurrencySwitchState()
+        .then((state) => {
+          if (!active) return;
+          setCurrency(state.account.currency);
+          setBalance(state.account.balance);
+          setRate(state.rate);
+        })
+        .catch(() => {
+          if (active) setError('loadError');
+        });
+      return () => {
+        active = false;
+      };
+    }, [])
+  );
 
   const supported = currency === 'VND' || currency === 'USD';
   const target = currency === 'VND' ? 'USD' : 'VND';
 
-  const parsedRate = /^\d+(?:[.,]\d+)?$/.test(rate.trim()) ? Number(rate.trim().replace(',', '.')) : NaN;
+  const parsedRate = /^\d+(?:[.,]\d+)?$/.test(rate.trim())
+    ? Number(rate.trim().replace(',', '.'))
+    : NaN;
   let preview: number | null = null;
   let previewError = '';
   if (supported) {
-    try { preview = convertCurrencyAmount(balance, currency, parsedRate); } catch (err) {
-      if (Number.isFinite(parsedRate) && parsedRate > 0 && err instanceof CurrencyConversionError) previewError = err.code;
+    try {
+      preview = convertCurrencyAmount(balance, currency, parsedRate);
+    } catch (err) {
+      if (Number.isFinite(parsedRate) && parsedRate > 0 && err instanceof CurrencyConversionError) {
+        previewError = err.code;
+      }
     }
   }
 
@@ -59,7 +81,9 @@ export function CurrencySwitchCard() {
       setConfirmationStep(0);
       setSaved(true);
       setBalance(preview);
-      await getCurrencySwitchState().then(state => setBalance(state.account.balance)).catch(() => setError('loadError'));
+      await getCurrencySwitchState()
+        .then((state) => setBalance(state.account.balance))
+        .catch(() => setError('loadError'));
     } catch (err) {
       setConfirmationStep(0);
       setError(err instanceof CurrencyConversionError ? err.code : 'saveError');
@@ -82,44 +106,112 @@ export function CurrencySwitchCard() {
           icon={<MaterialIcons name="currency-exchange" size={18} color={Colors.primaryDark} />}
           variant="outline"
           disabled={!supported || saving}
-          onPress={() => { setEditing(true); setConfirmationStep(0); setSaved(false); setError(''); }}
+          onPress={() => {
+            setEditing(true);
+            setConfirmationStep(0);
+            setSaved(false);
+            setError('');
+          }}
         />
       ) : (
         <>
-          <Text style={styles.currency}>{currency} → {target}</Text>
+          <Text style={styles.currency}>
+            {currency} → {target}
+          </Text>
           <Input
             label={t('currencySwitch.rateLabel')}
             helperText={t('currencySwitch.rateHint')}
             accessibilityLabel={t('currencySwitch.rateLabel')}
             value={rate}
-            onChangeText={value => { setRate(value); setError(''); }}
+            onChangeText={(value) => {
+              setRate(value);
+              setError('');
+            }}
             keyboardType="decimal-pad"
             editable={!saving && confirmationStep === 0}
-            error={rate && (!Number.isFinite(parsedRate) || parsedRate <= 0) ? t('currencySwitch.invalidRate') : undefined}
+            error={
+              rate && (!Number.isFinite(parsedRate) || parsedRate <= 0)
+                ? t('currencySwitch.invalidRate')
+                : undefined
+            }
           />
-          {preview !== null && <Text style={styles.description}>
-            {t('currencySwitch.preview', { before: formatMoney(balance, currency, i18n.language), after: formatMoney(preview, target, i18n.language) })}
-          </Text>}
+          {preview !== null && (
+            <Text style={styles.description}>
+              {t('currencySwitch.preview', {
+                before: formatMoney(balance, currency, localeTag),
+                after: formatMoney(preview, target, localeTag),
+              })}
+            </Text>
+          )}
           <Text style={styles.description}>{t('currencySwitch.rounding')}</Text>
-          {confirmationStep > 0 && <View style={styles.confirmation} accessibilityLiveRegion="polite">
-            <Text style={styles.title}>{t('currencySwitch.confirmTitle', { step: confirmationStep })}</Text>
-            <Text style={styles.description}>{t('currencySwitch.confirmDetails', { from: currency, to: target, rate: parsedRate })}</Text>
-            <Text style={styles.description}>{t(confirmationStep === 1 ? 'currencySwitch.confirmFirstMessage' : 'currencySwitch.confirmFinalMessage')}</Text>
-          </View>}
+          {confirmationStep > 0 && (
+            <View style={styles.confirmation} accessibilityLiveRegion="polite">
+              <Text style={styles.title}>
+                {t('currencySwitch.confirmTitle', { step: confirmationStep })}
+              </Text>
+              <Text style={styles.description}>
+                {t('currencySwitch.confirmDetails', {
+                  from: currency,
+                  to: target,
+                  rate: parsedRate,
+                })}
+              </Text>
+              <Text style={styles.description}>
+                {t(
+                  confirmationStep === 1
+                    ? 'currencySwitch.confirmFirstMessage'
+                    : 'currencySwitch.confirmFinalMessage'
+                )}
+              </Text>
+            </View>
+          )}
           <Button
-            title={t(confirmationStep === 0 ? 'currencySwitch.save' : confirmationStep === 1 ? 'currencySwitch.confirmFirst' : 'currencySwitch.confirmFinal')}
+            title={t(
+              confirmationStep === 0
+                ? 'currencySwitch.save'
+                : confirmationStep === 1
+                  ? 'currencySwitch.confirmFirst'
+                  : 'currencySwitch.confirmFinal'
+            )}
             variant={confirmationStep === 2 ? 'destructive' : 'primary'}
-            onPress={confirmationStep === 2 ? save : () => setConfirmationStep(confirmationStep === 0 ? 1 : 2)}
+            onPress={
+              confirmationStep === 2
+                ? save
+                : () => setConfirmationStep(confirmationStep === 0 ? 1 : 2)
+            }
             loading={saving}
             disabled={preview === null}
           />
-          <Button title={t('common.cancel')} variant="outline" disabled={saving} onPress={() => { setEditing(false); setConfirmationStep(0); setError(''); }} />
+          <Button
+            title={t('common.cancel')}
+            variant="outline"
+            disabled={saving}
+            onPress={() => {
+              setEditing(false);
+              setConfirmationStep(0);
+              setError('');
+            }}
+          />
         </>
       )}
-      {!!currency && !supported && <Text style={styles.description}>{t('currencySwitch.unsupportedCurrency')}</Text>}
-      {!!error && <Text accessibilityRole="alert" style={styles.error}>{t(`currencySwitch.${error}`)}</Text>}
-      {editing && !error && !!previewError && <Text accessibilityRole="alert" style={styles.error}>{t(`currencySwitch.${previewError}`)}</Text>}
-      {saved && <Text accessibilityLiveRegion="polite" style={styles.currency}>{t('currencySwitch.saved', { currency })}</Text>}
+      {!!currency && !supported && (
+        <Text style={styles.description}>{t('currencySwitch.unsupportedCurrency')}</Text>
+      )}
+      {!!error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {t(`currencySwitch.${error}`)}
+        </Text>
+      )}
+      {editing && !error && !!previewError && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {t(`currencySwitch.${previewError}`)}
+        </Text>
+      )}
+      {saved && (
+        <Text accessibilityLiveRegion="polite" style={styles.currency}>
+          {t('currencySwitch.saved', { currency })}
+        </Text>
+      )}
     </Card>
   );
 }

@@ -1,7 +1,6 @@
-import React from 'react';
 import { Platform, StyleSheet, View, ViewProps } from 'react-native';
 
-import { Radius } from '@/constants/theme';
+import { Colors, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export interface CardProps extends ViewProps {
@@ -37,7 +36,7 @@ const styles = StyleSheet.create({
     ...Platform.select({
       web: { boxShadow: '0 2px 8px rgba(39, 40, 51, 0.025)' },
       default: {
-        shadowColor: '#272833',
+        shadowColor: Colors.light.text,
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.04,
         shadowRadius: 8,

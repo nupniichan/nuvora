@@ -1,18 +1,66 @@
+export type KdfAlgorithm = 'argon2id' | 'pbkdf2-sha256';
+
 export interface KdfParameters {
-  algorithm: 'pbkdf2-sha256';
+  algorithm: KdfAlgorithm;
   memoryKb: number;
   iterations: number;
   parallelism: number;
   keyLength: number;
 }
 
+const DEFAULT_PBKDF2_ITERATIONS = 310_000;
+
 export const DEFAULT_KDF_PARAMS: KdfParameters = {
   algorithm: 'pbkdf2-sha256',
   memoryKb: 65536,
-  iterations: 3,
+  iterations: DEFAULT_PBKDF2_ITERATIONS,
   parallelism: 1,
   keyLength: 32,
 };
+
+export function validateKdfParams(params: KdfParameters): void {
+  if (!params || typeof params !== 'object') {
+    throw new Error('Invalid KDF parameters.');
+  }
+  if (params.keyLength !== 32) {
+    throw new Error('Invalid KDF keyLength: must be 32.');
+  }
+  if (params.algorithm === 'argon2id') {
+    if (
+      !Number.isInteger(params.memoryKb) ||
+      params.memoryKb < 1024 ||
+      params.memoryKb > 262144
+    ) {
+      throw new Error('Invalid Argon2id memoryKb parameter.');
+    }
+    if (
+      !Number.isInteger(params.iterations) ||
+      params.iterations < 1 ||
+      params.iterations > 10
+    ) {
+      throw new Error('Invalid Argon2id iterations parameter.');
+    }
+    if (
+      !Number.isInteger(params.parallelism) ||
+      params.parallelism < 1 ||
+      params.parallelism > 4
+    ) {
+      throw new Error('Invalid Argon2id parallelism parameter.');
+    }
+    return;
+  }
+  if (params.algorithm === 'pbkdf2-sha256') {
+    if (
+      !Number.isInteger(params.iterations) ||
+      params.iterations < 10_000 ||
+      params.iterations > 1_000_000
+    ) {
+      throw new Error('Invalid PBKDF2 iterations parameter.');
+    }
+    return;
+  }
+  throw new Error('Unsupported KDF algorithm.');
+}
 
 export function generateRandomHex(byteCount: number = 32): string {
   const bytes = new Uint8Array(byteCount);
@@ -25,16 +73,32 @@ export function generateRandomHex(byteCount: number = 32): string {
     .join('');
 }
 
-export async function deriveKeyArgon2id(
+export async function deriveKey(
   passwordStr: string,
   saltHex: string,
   params: KdfParameters = DEFAULT_KDF_PARAMS
 ): Promise<string> {
+  if (!params || typeof params !== 'object') {
+    throw new Error('Invalid KDF parameters.');
+  }
+  if (params.algorithm === 'argon2id') {
+    throw new Error('UNSUPPORTED_KDF_ON_WEB');
+  }
+
+  const isLegacyWebIterations =
+    params.iterations === undefined ||
+    (Number.isInteger(params.iterations) && params.iterations >= 1 && params.iterations <= 10);
+
+  const effectiveParams: KdfParameters =
+    params.algorithm === 'pbkdf2-sha256' && isLegacyWebIterations
+      ? { ...params, iterations: DEFAULT_PBKDF2_ITERATIONS }
+      : params;
+
+  validateKdfParams(effectiveParams);
+
   const encoder = new TextEncoder();
   const passwordData = encoder.encode(passwordStr);
-  const saltData = new Uint8Array(
-    saltHex.match(/.{1,2}/g)?.map((byte) => parseInt(byte, 16)) || []
-  );
+  const saltData = hexToBytes(saltHex);
 
   if (typeof window === 'undefined' || !window.crypto?.subtle) {
     throw new Error('Web Crypto is unavailable.');
@@ -51,14 +115,22 @@ export async function deriveKeyArgon2id(
     {
       name: 'PBKDF2',
       salt: saltData,
-      iterations: 310_000,
+      iterations: effectiveParams.iterations,
       hash: 'SHA-256',
     },
     keyMaterial,
-    params.keyLength * 8
+    effectiveParams.keyLength * 8
   );
 
   return bytesToHex(new Uint8Array(derivedBits));
+}
+
+export async function deriveKeyArgon2id(
+  passwordStr: string,
+  saltHex: string,
+  params: KdfParameters = DEFAULT_KDF_PARAMS
+): Promise<string> {
+  return deriveKey(passwordStr, saltHex, params);
 }
 
 export async function encryptAesGcm(

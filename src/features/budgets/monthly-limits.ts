@@ -1,4 +1,5 @@
 import { getDatabase } from '@/database/database';
+import { enqueueDbWrite } from '@/database/write-queue';
 import { AppSettingRow, BudgetRow, TransactionRow } from '@/database/types';
 
 export type MonthlyLimitScope = 'month' | 'recurring' | 'inherit';
@@ -48,7 +49,11 @@ export async function getMonthlyLimit(year: number, month: number, currency: str
   return { limit: legacy?.total_budget && legacy.total_budget > 0 ? legacy.total_budget : null, recurringLimit, source: legacy ? 'month' as const : 'none' as const };
 }
 
-export async function saveMonthlyLimit(year: number, month: number, currency: string, limit: number | null, scope: MonthlyLimitScope): Promise<void> {
+export function saveMonthlyLimit(year: number, month: number, currency: string, limit: number | null, scope: MonthlyLimitScope): Promise<void> {
+  return enqueueDbWrite(() => saveMonthlyLimitOnce(year, month, currency, limit, scope));
+}
+
+async function saveMonthlyLimitOnce(year: number, month: number, currency: string, limit: number | null, scope: MonthlyLimitScope): Promise<void> {
   const key = monthKey(year, month);
   if (limit !== null && (!Number.isSafeInteger(limit) || limit <= 0)) throw new MonthlyLimitValidationError('invalidAmount');
   const db = getDatabase();

@@ -13,7 +13,7 @@ let mockSettings: Record<string, string> = {};
 
 jest.mock('@/database/database', () => ({
   getDatabase: () => ({
-    getAllAsync: jest.fn().mockImplementation(async (sql: string, params: any[]) => {
+    getAllAsync: jest.fn().mockImplementation(async (sql: string, params?: unknown[]) => {
       if (sql.includes('FROM app_settings')) {
         return Object.entries(mockSettings)
           .filter(([key]) => !params || params.includes(key))
@@ -21,7 +21,7 @@ jest.mock('@/database/database', () => ({
       }
       return [];
     }),
-    runAsync: jest.fn().mockImplementation(async (sql: string, params: any[]) => {
+    runAsync: jest.fn().mockImplementation(async (sql: string, params: string[] = []) => {
       if (sql.startsWith('INSERT OR REPLACE INTO app_settings')) {
         const [key, value] = params;
         mockSettings[key] = value;

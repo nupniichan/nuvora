@@ -1,4 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -12,59 +14,79 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
-import { ColorPicker } from '@/components/ui/color-picker';
+import { ColorPicker, PRESET_COLORS } from '@/components/ui/color-picker';
 import { IconPicker } from '@/components/ui/icon-picker';
 import { MoneyInput } from '@/components/ui/money-input';
 import { Colors } from '@/constants/theme';
-import { FundsManagerStyles } from '../funds-manager.styles';
+import { FundRow } from '@/database/types';
+import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { alertMessage } from '@/shared/dialog';
+import { createFundsManagerStyles } from '../funds-manager.styles';
+
+const DEFAULT_TARGET_AMOUNT = 5000000;
+
+export interface FundFormValues {
+  name: string;
+  description: string | null;
+  icon: string;
+  color: string;
+  targetAmount: number | null;
+}
 
 export interface FundFormModalProps {
   visible: boolean;
-  isEditing: boolean;
-  name: string;
-  description: string;
-  icon: string;
-  color: string;
-  hasTarget: boolean;
-  targetAmount: number;
+  initialFund: FundRow | null;
   currency: string;
   saving: boolean;
-  theme: typeof Colors.light;
-  styles: FundsManagerStyles;
-  t: (key: string, options?: any) => string;
-  onChangeName: (value: string) => void;
-  onChangeDescription: (value: string) => void;
-  onChangeIcon: (value: string) => void;
-  onChangeColor: (value: string) => void;
-  onToggleTarget: () => void;
-  onChangeTargetAmount: (value: number) => void;
-  onSave: () => void;
+  onSubmit: (values: FundFormValues) => void | Promise<void>;
   onClose: () => void;
 }
 
-export function FundFormModal({
+export function FundFormModal(props: FundFormModalProps) {
+  return props.visible ? <FundFormDraft key={props.initialFund?.id ?? 'new'} {...props} /> : null;
+}
+
+function FundFormDraft({
   visible,
-  isEditing,
-  name,
-  description,
-  icon,
-  color,
-  hasTarget,
-  targetAmount,
+  initialFund,
   currency,
   saving,
-  theme,
-  styles,
-  t,
-  onChangeName,
-  onChangeDescription,
-  onChangeIcon,
-  onChangeColor,
-  onToggleTarget,
-  onChangeTargetAmount,
-  onSave,
+  onSubmit,
   onClose,
 }: FundFormModalProps) {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const styles = useThemedStyles(createFundsManagerStyles);
+
+  const [name, setName] = useState(initialFund?.name ?? '');
+  const [description, setDescription] = useState(initialFund?.description ?? '');
+  const [icon, setIcon] = useState(initialFund?.icon || 'savings');
+  const [color, setColor] = useState(initialFund?.color || PRESET_COLORS[9]);
+  const [hasTarget, setHasTarget] = useState(
+    initialFund !== null && initialFund.target_amount !== null && initialFund.target_amount > 0
+  );
+  const [targetAmount, setTargetAmount] = useState<number>(
+    initialFund?.target_amount || DEFAULT_TARGET_AMOUNT
+  );
+
+  const isEditing = Boolean(initialFund);
+
+  const handleSave = () => {
+    if (saving) return;
+    if (!name.trim()) {
+      alertMessage(t('common.notice'), t('funds.nameRequired'));
+      return;
+    }
+    void onSubmit({
+      name: name.trim(),
+      description: description.trim() || null,
+      icon,
+      color,
+      targetAmount: hasTarget && targetAmount > 0 ? targetAmount : null,
+    });
+  };
+
   return (
     <Modal
       visible={visible}
@@ -77,7 +99,13 @@ export function FundFormModal({
           <Text style={styles.modalTitle}>
             {t(isEditing ? 'funds.editTitle' : 'funds.createTitle')}
           </Text>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+          <TouchableOpacity
+            hitSlop={8}
+            onPress={onClose}
+            style={styles.closeBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.close')}
+          >
             <MaterialIcons name="close" size={22} color={theme.text} />
           </TouchableOpacity>
         </View>
@@ -98,7 +126,7 @@ export function FundFormModal({
                 placeholder={t('funds.namePlaceholder')}
                 placeholderTextColor={theme.textSecondary}
                 value={name}
-                onChangeText={onChangeName}
+                onChangeText={setName}
               />
             </View>
 
@@ -109,7 +137,7 @@ export function FundFormModal({
                 placeholder={t('funds.descriptionPlaceholder')}
                 placeholderTextColor={theme.textSecondary}
                 value={description}
-                onChangeText={onChangeDescription}
+                onChangeText={setDescription}
               />
             </View>
 
@@ -117,7 +145,7 @@ export function FundFormModal({
               <IconPicker
                 label={t('funds.pickIcon')}
                 selectedIcon={icon}
-                onSelectIcon={onChangeIcon}
+                onSelectIcon={setIcon}
               />
             </View>
 
@@ -125,14 +153,15 @@ export function FundFormModal({
               <ColorPicker
                 label={t('funds.pickColor')}
                 selectedColor={color}
-                onSelectColor={onChangeColor}
+                onSelectColor={setColor}
               />
             </View>
 
             <View style={styles.targetToggleRow}>
               <TouchableOpacity
+                hitSlop={8}
                 style={styles.checkboxBtn}
-                onPress={onToggleTarget}
+                onPress={() => setHasTarget((prev) => !prev)}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: hasTarget }}
               >
@@ -151,7 +180,7 @@ export function FundFormModal({
                   label={t('funds.targetAmount')}
                   currency={currency}
                   valueMinor={targetAmount}
-                  onChangeMinor={onChangeTargetAmount}
+                  onChangeMinor={setTargetAmount}
                 />
               </View>
             )}
@@ -161,7 +190,7 @@ export function FundFormModal({
             <Button
               title={t('funds.save')}
               variant="primary"
-              onPress={onSave}
+              onPress={handleSave}
               loading={saving}
               disabled={!name.trim()}
             />

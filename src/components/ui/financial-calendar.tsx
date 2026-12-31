@@ -6,7 +6,7 @@ import {
   ActivityIndicator,
   Animated,
   ScrollView,
-    Text,
+  Text,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -14,7 +14,6 @@ import {
 import { Card } from '@/components/ui/card';
 import { useTransactionEditor } from '@/components/ui/transaction-edit-modal';
 import { Colors } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import {
   CalendarDayData,
   MonthSummary,
@@ -23,20 +22,17 @@ import {
 } from '@/features/insights/calendar-data';
 import { groupTransactionsByCategory } from '@/features/insights/category-transactions';
 import { isEditableTransaction } from '@/features/transactions/transaction-queries';
+import { useLocale } from '@/hooks/use-locale';
+import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
 import { formatDateDisplay, formatYMD, getCalendarMatrix } from '@/shared/date-utils';
-import { formatMoney } from '@/shared/money';
+import { MaterialIconName, resolveMaterialIcon } from '@/shared/material-icons';
+import { formatCompactMoney, formatMoney } from '@/shared/money';
 
 import { createFinancialCalendarStyles } from './financial-calendar/financial-calendar.styles';
 import { MonthCategoryList } from './financial-calendar/month-category-list';
 
 type CalendarSubView = 'grid' | 'day' | 'month';
-
-function compactMoney(minorAmount: number, currency: string): string {
-  const amount = currency === 'VND' ? minorAmount : minorAmount / 100;
-  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(1)}M`;
-  if (amount >= 1_000) return `${Math.round(amount / 1_000)}K`;
-  return String(Math.round(amount));
-}
 
 interface Props {
   year: number;
@@ -47,10 +43,10 @@ interface Props {
 }
 
 export function FinancialCalendar({ year, month, currency, onSelectMonth, onDataChanged }: Props) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const theme = useTheme();
-  const styles = createFinancialCalendarStyles(theme);
-  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'vi';
+  const { locale, localeTag } = useLocale();
+  const styles = useThemedStyles(createFinancialCalendarStyles);
   const dataKey = `${currency}-${year}-${month}`;
 
   const [subView, setSubView] = useState<CalendarSubView>('grid');
@@ -83,7 +79,9 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
   useFocusEffect(
     useCallback(() => {
       void loadData();
-      return () => { requestId.current++; };
+      return () => {
+        requestId.current++;
+      };
     }, [loadData])
   );
 
@@ -96,7 +94,9 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
   // Changing month inside the same year keeps the year list on screen.
   const isYearReady = loadedKey?.startsWith(`${currency}-${year}-`) ?? false;
   const loading = !loadError && !(subView === 'month' ? isYearReady : isMonthReady);
-  const selectedDate = pressedDate?.startsWith(formatYMD(year, month, 1).slice(0, 8)) ? pressedDate : null;
+  const selectedDate = pressedDate?.startsWith(formatYMD(year, month, 1).slice(0, 8))
+    ? pressedDate
+    : null;
 
   useEffect(() => {
     if (selectedDate) {
@@ -111,12 +111,12 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
 
   const sortedDays = useMemo(
     () => Array.from(dayMap.entries()).sort(([a], [b]) => a.localeCompare(b)),
-    [dayMap],
+    [dayMap]
   );
 
   const maxMonthAmount = useMemo(
     () => Math.max(...monthSummaries.map((s) => Math.max(s.totalIncome, s.totalExpense)), 1),
-    [monthSummaries],
+    [monthSummaries]
   );
 
   const handleDayPress = (dateStr: string, isCurrentMonth: boolean) => {
@@ -124,7 +124,7 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
     setPressedDate((prev) => (prev === dateStr ? null : dateStr));
   };
 
-  const subViewButtons: { key: CalendarSubView; label: string; icon: string }[] = [
+  const subViewButtons: { key: CalendarSubView; label: string; icon: MaterialIconName }[] = [
     { key: 'grid', label: t('calendar.viewGrid'), icon: 'calendar-month' },
     { key: 'day', label: t('calendar.viewDay'), icon: 'view-list' },
     { key: 'month', label: t('calendar.viewMonth'), icon: 'bar-chart' },
@@ -133,15 +133,13 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
   const monthNames = useMemo(
     () =>
       Array.from({ length: 12 }, (_, i) =>
-        new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', { month: 'short' }).format(
-          new Date(year, i, 1),
-        ),
+        new Intl.DateTimeFormat(localeTag, { month: 'short' }).format(new Date(year, i, 1))
       ),
-    [year, locale],
+    [year, localeTag]
   );
 
   const categoryGroups = useMemo(() => groupTransactionsByCategory(dayMap), [dayMap]);
-  const monthLabel = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', {
+  const monthLabel = new Intl.DateTimeFormat(localeTag, {
     month: 'long',
     year: 'numeric',
   }).format(new Date(year, month - 1, 1));
@@ -156,23 +154,32 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
       onPress={() => openEditor(tx.id)}
       style={styles.txRow}
     >
-      <View style={[styles.txIcon, { backgroundColor: Colors.light.backgroundElement }]}>
+      <View style={[styles.txIcon, { backgroundColor: theme.backgroundElement }]}>
         <MaterialIcons
-          name={(tx.categoryIcon as any) || (tx.type === 'income' ? 'arrow-downward' : 'arrow-upward')}
+          name={resolveMaterialIcon(
+            tx.categoryIcon,
+            tx.type === 'income' ? 'arrow-downward' : 'arrow-upward'
+          )}
           size={16}
           color={tx.categoryColor || (tx.type === 'income' ? Colors.income : Colors.expense)}
         />
       </View>
       <View style={styles.txInfo}>
         <Text style={styles.txName} numberOfLines={1}>
-          {tx.categoryName || (tx.type === 'income' ? t('calendar.income') : t('calendar.expense'))}
+          {tx.categoryName ||
+            (tx.type === 'income' ? t('calendar.income') : t('calendar.expense'))}
         </Text>
-        {(tx.note || tx.groupName) ? (
-          <Text style={styles.txNote} numberOfLines={1}>{tx.note || tx.groupName}</Text>
+        {tx.note || tx.groupName ? (
+          <Text style={styles.txNote} numberOfLines={1}>
+            {tx.note || tx.groupName}
+          </Text>
         ) : null}
       </View>
-      <Text style={[styles.txAmount, { color: tx.type === 'income' ? Colors.income : Colors.expense }]}>
-        {tx.type === 'income' ? '+' : '-'}{formatMoney(tx.amount, tx.currency)}
+      <Text
+        style={[styles.txAmount, { color: tx.type === 'income' ? Colors.income : Colors.expense }]}
+      >
+        {tx.type === 'income' ? '+' : '-'}
+        {formatMoney(tx.amount, tx.currency)}
       </Text>
     </TouchableOpacity>
   );
@@ -195,8 +202,14 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
       <View style={styles.daySumDivider} />
       <View style={styles.daySumItem}>
         <Text style={styles.daySumLabel}>{t('calendar.net')}</Text>
-        <Text style={[styles.daySumValue, { color: data.netBalance >= 0 ? Colors.income : Colors.expense }]}>
-          {data.netBalance >= 0 ? '+' : ''}{formatMoney(data.netBalance, currency)}
+        <Text
+          style={[
+            styles.daySumValue,
+            { color: data.netBalance >= 0 ? Colors.income : Colors.expense },
+          ]}
+        >
+          {data.netBalance >= 0 ? '+' : ''}
+          {formatMoney(data.netBalance, currency)}
         </Text>
       </View>
     </View>
@@ -211,12 +224,15 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
             accessibilityRole="tab"
             accessibilityState={{ selected: subView === btn.key }}
             style={[styles.subViewBtn, subView === btn.key && styles.subViewBtnActive]}
-            onPress={() => { setSubView(btn.key); setPressedDate(null); }}
+            onPress={() => {
+              setSubView(btn.key);
+              setPressedDate(null);
+            }}
           >
             <MaterialIcons
-              name={btn.icon as any}
+              name={btn.icon}
               size={13}
-              color={subView === btn.key ? Colors.primaryStrong : Colors.light.textSecondary}
+              color={subView === btn.key ? Colors.primaryStrong : theme.textSecondary}
             />
             <Text style={[styles.subViewLabel, subView === btn.key && styles.subViewLabelActive]}>
               {btn.label}
@@ -233,7 +249,9 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
 
       {loadError && (
         <TouchableOpacity accessibilityRole="button" onPress={loadData} style={styles.errorContainer}>
-          <Text style={styles.errorText}>{t('charts.loadError')} · {t('common.retry')}</Text>
+          <Text style={styles.errorText}>
+            {t('charts.loadError')} · {t('common.retry')}
+          </Text>
         </TouchableOpacity>
       )}
 
@@ -244,7 +262,9 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
               <View style={styles.weekdayRow}>
                 {weekdays.map((label, idx) => (
                   <View key={idx} style={styles.weekdayCell}>
-                    <Text style={[styles.weekdayLabel, idx === 0 && styles.sundayLabel]}>{label}</Text>
+                    <Text style={[styles.weekdayLabel, idx === 0 && styles.sundayLabel]}>
+                      {label}
+                    </Text>
                   </View>
                 ))}
               </View>
@@ -292,12 +312,12 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
                         <View style={styles.amountBadges}>
                           {data.totalIncome > 0 && (
                             <Text style={styles.incomeAmount} numberOfLines={1}>
-                              +{compactMoney(data.totalIncome, currency)}
+                              +{formatCompactMoney(data.totalIncome, currency, localeTag)}
                             </Text>
                           )}
                           {data.totalExpense > 0 && (
                             <Text style={styles.expenseAmount} numberOfLines={1}>
-                              -{compactMoney(data.totalExpense, currency)}
+                              -{formatCompactMoney(data.totalExpense, currency, localeTag)}
                             </Text>
                           )}
                         </View>
@@ -324,33 +344,46 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
                     styles.detailPanel,
                     {
                       opacity: detailAnim,
-                      transform: [{ translateY: detailAnim.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
+                      transform: [
+                        {
+                          translateY: detailAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [12, 0],
+                          }),
+                        },
+                      ],
                     },
                   ]}
                 >
                   <Card style={styles.detailCard}>
                     <View style={styles.detailHeader}>
-                      <Text style={styles.detailDateLabel}>{formatDateDisplay(selectedDate, locale)}</Text>
+                      <Text style={styles.detailDateLabel}>
+                        {formatDateDisplay(selectedDate, locale)}
+                      </Text>
                       <TouchableOpacity
                         accessibilityRole="button"
                         accessibilityLabel={t('common.close')}
                         onPress={() => setPressedDate(null)}
                         style={styles.closeBtn}
                       >
-                        <MaterialIcons name="close" size={18} color={Colors.light.textSecondary} />
+                        <MaterialIcons name="close" size={18} color={theme.textSecondary} />
                       </TouchableOpacity>
                     </View>
                     {selectedDayData ? (
                       <>
                         {renderDaySummaryRow(selectedDayData)}
                         <View style={styles.detailDivider} />
-                        <ScrollView style={styles.txList} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+                        <ScrollView
+                          style={styles.txList}
+                          nestedScrollEnabled
+                          showsVerticalScrollIndicator={false}
+                        >
                           {selectedDayData.transactions.map(renderTxRow)}
                         </ScrollView>
                       </>
                     ) : (
                       <View style={styles.emptyDay}>
-                        <MaterialIcons name="event-available" size={28} color={Colors.light.border} />
+                        <MaterialIcons name="event-available" size={28} color={theme.border} />
                         <Text style={styles.emptyDayText}>{t('calendar.noTransactions')}</Text>
                       </View>
                     )}
@@ -371,7 +404,7 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
             <>
               {sortedDays.length === 0 ? (
                 <View style={styles.emptyDay}>
-                  <MaterialIcons name="event-note" size={32} color={Colors.light.border} />
+                  <MaterialIcons name="event-note" size={32} color={theme.border} />
                   <Text style={styles.emptyDayText}>{t('calendar.noTransactionsMonth')}</Text>
                 </View>
               ) : (
@@ -385,7 +418,8 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
                           { color: data.netBalance >= 0 ? Colors.income : Colors.expense },
                         ]}
                       >
-                        {data.netBalance >= 0 ? '+' : ''}{formatMoney(data.netBalance, currency)}
+                        {data.netBalance >= 0 ? '+' : ''}
+                        {formatMoney(data.netBalance, currency)}
                       </Text>
                     </View>
                     <View style={styles.dayListMeta}>
@@ -419,61 +453,90 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
 
                 return (
                   <View key={`${ms.year}-${ms.month}`} style={styles.monthBlock}>
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: isCurrentMonth }}
-                    activeOpacity={0.8}
-                    onPress={() => onSelectMonth(ms.month)}
-                  >
-                  <Card style={[styles.monthCard, isCurrentMonth && styles.monthCardCurrent]}>
-                    <View style={styles.monthCardRow}>
-                      <Text style={[styles.monthCardLabel, isCurrentMonth && styles.monthCardLabelCurrent]} numberOfLines={1}>
-                        {monthNames[ms.month - 1]}
-                      </Text>
-                      <View style={styles.monthBarsContainer}>
-                        <View style={styles.monthBarTrack}>
-                          {ms.totalIncome > 0 && <View style={[styles.monthBar, styles.incomeBar, { width: `${incomeWidth}%` }]} />}
-                        </View>
-                        <View style={styles.monthBarTrack}>
-                          {ms.totalExpense > 0 && <View style={[styles.monthBar, styles.expenseBar, { width: `${expenseWidth}%` }]} />}
-                        </View>
-                      </View>
-                      <View style={styles.monthAmounts}>
-                        {hasData ? (
-                          <>
-                            {ms.totalIncome > 0 && (
-                              <Text style={[styles.monthAmountText, { color: Colors.income }]} numberOfLines={1}>
-                                +{compactMoney(ms.totalIncome, currency)}
-                              </Text>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: isCurrentMonth }}
+                      activeOpacity={0.8}
+                      onPress={() => onSelectMonth(ms.month)}
+                    >
+                      <Card style={[styles.monthCard, isCurrentMonth && styles.monthCardCurrent]}>
+                        <View style={styles.monthCardRow}>
+                          <Text
+                            style={[
+                              styles.monthCardLabel,
+                              isCurrentMonth && styles.monthCardLabelCurrent,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {monthNames[ms.month - 1]}
+                          </Text>
+                          <View style={styles.monthBarsContainer}>
+                            <View style={styles.monthBarTrack}>
+                              {ms.totalIncome > 0 && (
+                                <View
+                                  style={[
+                                    styles.monthBar,
+                                    styles.incomeBar,
+                                    { width: `${incomeWidth}%` },
+                                  ]}
+                                />
+                              )}
+                            </View>
+                            <View style={styles.monthBarTrack}>
+                              {ms.totalExpense > 0 && (
+                                <View
+                                  style={[
+                                    styles.monthBar,
+                                    styles.expenseBar,
+                                    { width: `${expenseWidth}%` },
+                                  ]}
+                                />
+                              )}
+                            </View>
+                          </View>
+                          <View style={styles.monthAmounts}>
+                            {hasData ? (
+                              <>
+                                {ms.totalIncome > 0 && (
+                                  <Text
+                                    style={[styles.monthAmountText, { color: Colors.income }]}
+                                    numberOfLines={1}
+                                  >
+                                    +{formatCompactMoney(ms.totalIncome, currency, localeTag)}
+                                  </Text>
+                                )}
+                                {ms.totalExpense > 0 && (
+                                  <Text
+                                    style={[styles.monthAmountText, { color: Colors.expense }]}
+                                    numberOfLines={1}
+                                  >
+                                    -{formatCompactMoney(ms.totalExpense, currency, localeTag)}
+                                  </Text>
+                                )}
+                              </>
+                            ) : (
+                              <Text style={styles.monthAmountEmpty}>—</Text>
                             )}
-                            {ms.totalExpense > 0 && (
-                              <Text style={[styles.monthAmountText, { color: Colors.expense }]} numberOfLines={1}>
-                                -{compactMoney(ms.totalExpense, currency)}
-                              </Text>
-                            )}
-                          </>
-                        ) : (
-                          <Text style={styles.monthAmountEmpty}>—</Text>
-                        )}
-                      </View>
-                      <MaterialIcons
-                        name={isCurrentMonth ? 'expand-less' : 'expand-more'}
-                        size={18}
-                        color={theme.textSecondary}
-                      />
-                    </View>
-                  </Card>
-                  </TouchableOpacity>
-                  {isCurrentMonth && (isMonthReady ? (
-                    <MonthCategoryList
-                      title={t('calendar.categoriesInMonth', { month: monthLabel })}
-                      groups={categoryGroups}
-                      currency={currency}
-                      onPressTransaction={openEditor}
-                    />
-                  ) : (
-                    <ActivityIndicator color={Colors.primaryStrong} />
-                  ))}
+                          </View>
+                          <MaterialIcons
+                            name={isCurrentMonth ? 'expand-less' : 'expand-more'}
+                            size={18}
+                            color={theme.textSecondary}
+                          />
+                        </View>
+                      </Card>
+                    </TouchableOpacity>
+                    {isCurrentMonth &&
+                      (isMonthReady ? (
+                        <MonthCategoryList
+                          title={t('calendar.categoriesInMonth', { month: monthLabel })}
+                          groups={categoryGroups}
+                          currency={currency}
+                          onPressTransaction={openEditor}
+                        />
+                      ) : (
+                        <ActivityIndicator color={Colors.primaryStrong} />
+                      ))}
                   </View>
                 );
               })}

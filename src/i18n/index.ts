@@ -3,6 +3,7 @@ import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
 import { StorageKeys, getSecureItem, setSecureItem } from '@/services/security/secure-storage';
+import { logger } from '@/shared/logger';
 
 import en from './locales/en.json';
 import vi from './locales/vi.json';
@@ -33,7 +34,8 @@ export function initializeI18n(): Promise<typeof i18n> {
     let savedLanguage: string | null = null;
     try {
       savedLanguage = await getSecureItem(StorageKeys.LANGUAGE);
-    } catch {
+    } catch (err) {
+      logger.warn('Failed to load language setting from secure storage:', err);
       savedLanguage = null;
     }
     const deviceLanguage = getLocales()[0]?.languageCode;
@@ -61,7 +63,7 @@ export async function setAppLanguage(language: AppLanguage): Promise<void> {
   try {
     await setSecureItem(StorageKeys.LANGUAGE, normalized);
   } catch (err) {
-    console.warn('Failed to persist language setting to secure storage:', err);
+    logger.warn('Failed to persist language setting to secure storage:', err);
   }
 }
 

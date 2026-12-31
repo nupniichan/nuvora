@@ -9,13 +9,14 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { WelcomeHeroScenery } from '@/components/scenery';
 import { Colors } from '@/constants/theme';
+import { setOnboardingDraft } from '@/features/onboarding/onboarding-draft';
 import { AppLanguage, getAppLanguage, setAppLanguage } from '@/i18n';
 
 export default function WelcomeScreen() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
   const [selectedLang, setSelectedLang] = useState<AppLanguage>(
-    (i18n.language?.startsWith('en') || getAppLanguage() === 'en') ? 'en' : 'vi'
+    i18n.language?.startsWith('en') || getAppLanguage() === 'en' ? 'en' : 'vi'
   );
 
   const handleSelectLanguage = (lang: AppLanguage) => {
@@ -24,10 +25,8 @@ export default function WelcomeScreen() {
   };
 
   const handleNext = () => {
-    router.push({
-      pathname: '/(auth)/setup-password',
-      params: { lang: selectedLang },
-    });
+    setOnboardingDraft({ lang: selectedLang });
+    router.push('/(auth)/setup-password');
   };
 
   return (

@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -8,39 +8,32 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Colors } from '@/constants/theme';
-import { completeOnboarding } from '@/features/onboarding/onboarding-service';
+import {
+  OnboardingTemplateOption,
+  getOnboardingDraft,
+  setOnboardingDraft,
+} from '@/features/onboarding/onboarding-draft';
 
 export default function SetupCategoriesScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const params = useLocalSearchParams<{
-    lang?: string;
-    password?: string;
-    enableBiometrics?: string;
-    currency?: string;
-  }>();
+  const draft = getOnboardingDraft();
 
-  const [selectedTemplate, setSelectedTemplate] = useState<'personal' | 'empty'>('personal');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [selectedTemplate, setSelectedTemplate] = useState<OnboardingTemplateOption>(
+    draft.templateOption ?? 'personal'
+  );
 
-  const handleFinish = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      await completeOnboarding({
-        masterPassword: params.password || '',
-        enableBiometrics: params.enableBiometrics === 'true',
-        currency: params.currency || 'VND',
-        language: (params.lang as 'vi' | 'en') || 'vi',
-        templateOption: selectedTemplate,
-      });
+  if (!draft.masterPassword) {
+    return <Redirect href="/(auth)/setup-password" />;
+  }
 
-      router.replace('/(main)');
-    } catch (err: any) {
-      setError(err.message || 'Setup failed');
-      setLoading(false);
+  const handleNext = () => {
+    if (!getOnboardingDraft().masterPassword) {
+      router.replace('/(auth)/setup-password');
+      return;
     }
+    setOnboardingDraft({ templateOption: selectedTemplate });
+    router.push('/(auth)/setup-biometric');
   };
 
   return (
@@ -100,16 +93,13 @@ export default function SetupCategoriesScreen() {
             </Card>
           </TouchableOpacity>
         </View>
-
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
       </View>
 
       <View style={styles.footer}>
         <Button
-          title={t('common.done')}
-          onPress={handleFinish}
+          title={t('common.next')}
+          onPress={handleNext}
           variant="primary"
-          loading={loading}
         />
       </View>
     </SafeAreaView>
@@ -175,11 +165,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Colors.light.textSecondary,
     lineHeight: 16,
-  },
-  errorText: {
-    fontSize: 13,
-    color: Colors.error,
-    textAlign: 'center',
   },
   footer: {
     padding: 24,

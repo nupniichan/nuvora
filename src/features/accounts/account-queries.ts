@@ -76,8 +76,10 @@ async function resolveDefaultAccount(): Promise<AccountRow> {
         [new Date().toISOString(), account.id]);
       account = { ...account, is_archived: 0 };
     }
-    await db.runAsync('INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?);',
-      ['default_account_id', account.id, new Date().toISOString()]);
+    if (saved?.value !== account.id) {
+      await db.runAsync('INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?);',
+        ['default_account_id', account.id, new Date().toISOString()]);
+    }
   });
 
   if (!account) throw new Error('Failed to initialize the default account.');

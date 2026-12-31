@@ -1,4 +1,5 @@
 import { getDatabase } from '@/database/database';
+import { enqueueDbWrite } from '@/database/write-queue';
 import { CategoryGroupRow, CategoryRow, CategoryType } from '@/database/types';
 import { getCurrentLanguage } from '@/i18n/language-state';
 import { generateUUID } from '@/shared/uuid';
@@ -18,9 +19,9 @@ export async function getAllCategories(type?: CategoryType): Promise<CategoryWit
     SELECT c.*, cg.name as group_name, cg.type as group_type
     FROM categories c
     JOIN category_groups cg ON cg.id = c.group_id
-    WHERE c.is_archived = 0
+    WHERE c.is_archived = 0 AND cg.is_archived = 0
   `;
-  const params: any[] = [];
+  const params: (string | number | null)[] = [];
 
   if (type) {
     sql += ` AND cg.type = ?`;
@@ -40,11 +41,11 @@ export async function getAllCategories(type?: CategoryType): Promise<CategoryWit
 
 export async function getAllCategoryGroups(type?: CategoryType): Promise<CategoryGroupRow[]> {
   const db = getDatabase();
-  let sql = `SELECT * FROM category_groups`;
-  const params: any[] = [];
+  let sql = `SELECT * FROM category_groups WHERE is_archived = 0`;
+  const params: (string | number | null)[] = [];
 
   if (type) {
-    sql += ` WHERE type = ?`;
+    sql += ` AND type = ?`;
     params.push(type);
   }
 
@@ -72,8 +73,8 @@ export async function createCategoryGroup(data: {
   const nextOrder = existing.length > 0 ? Math.max(...existing.map((g) => g.sort_order)) + 1 : 1;
 
   await db.runAsync(
-    `INSERT INTO category_groups (id, name, icon, color, sort_order, type, is_system, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 0, ?);`,
+    `INSERT INTO category_groups (id, name, icon, color, sort_order, type, is_system, is_archived, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?);`,
     [id, data.name.trim(), data.icon || null, data.color || null, nextOrder, data.type, now]
   );
 
@@ -96,7 +97,7 @@ export async function updateCategoryGroup(
 ): Promise<void> {
   const db = getDatabase();
   const updates: string[] = [];
-  const params: any[] = [];
+  const params: (string | number | null)[] = [];
 
   if (data.name !== undefined) {
     updates.push('name = ?');
@@ -162,7 +163,7 @@ export async function updateCategory(
 ): Promise<void> {
   const db = getDatabase();
   const updates: string[] = [];
-  const params: any[] = [];
+  const params: (string | number | null)[] = [];
 
   if (data.name !== undefined) {
     updates.push('name = ?');
@@ -205,7 +206,6 @@ export async function deleteCategory(id: string): Promise<boolean> {
   const db = getDatabase();
   const count = await getCategoryTransactionCount(id);
   if (count > 0) {
-
     await archiveCategory(id);
     return false;
   }
@@ -216,9 +216,11 @@ export async function deleteCategory(id: string): Promise<boolean> {
 }
 
 export async function archiveCategoryGroup(id: string): Promise<void> {
-  const db = getDatabase();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync(`UPDATE categories SET is_archived = 1 WHERE group_id = ?;`, [id]);
-    await db.runAsync(`DELETE FROM category_groups WHERE id = ?;`, [id]);
+  return enqueueDbWrite(async () => {
+    const db = getDatabase();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(`UPDATE categories SET is_archived = 1 WHERE group_id = ?;`, [id]);
+      await db.runAsync(`UPDATE category_groups SET is_archived = 1 WHERE id = ?;`, [id]);
+    });
   });
 }

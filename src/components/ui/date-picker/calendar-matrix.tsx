@@ -1,5 +1,7 @@
 import { Text, TouchableOpacity, View } from 'react-native';
-import { DatePickerStyles } from './date-picker.styles';
+
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { createDatePickerStyles } from './date-picker.styles';
 
 export interface CalendarMatrixProps {
   calendarDays: {
@@ -13,7 +15,6 @@ export interface CalendarMatrixProps {
   minDateOnly?: string;
   maxDateOnly?: string;
   onSelectDay: (dateStr: string) => void;
-  styles: DatePickerStyles;
 }
 
 export function CalendarMatrix({
@@ -23,8 +24,9 @@ export function CalendarMatrix({
   minDateOnly,
   maxDateOnly,
   onSelectDay,
-  styles,
 }: CalendarMatrixProps) {
+  const styles = useThemedStyles(createDatePickerStyles);
+
   return (
     <View style={styles.calendarContainer}>
       <View style={styles.weekdaysRow}>
@@ -43,7 +45,7 @@ export function CalendarMatrix({
           const isSelected = calendarItem.dateStr === selectedDate;
           const isDisabled = Boolean(
             (minDateOnly && calendarItem.dateStr < minDateOnly) ||
-            (maxDateOnly && calendarItem.dateStr > maxDateOnly)
+              (maxDateOnly && calendarItem.dateStr > maxDateOnly)
           );
 
           return (

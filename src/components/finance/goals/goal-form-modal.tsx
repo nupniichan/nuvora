@@ -1,4 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -11,66 +13,95 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
-import { ColorPicker } from '@/components/ui/color-picker';
+import { ColorPicker, PRESET_COLORS } from '@/components/ui/color-picker';
 import { DatePicker } from '@/components/ui/date-picker';
 import { IconPicker } from '@/components/ui/icon-picker';
 import { MoneyInput } from '@/components/ui/money-input';
 import { Colors } from '@/constants/theme';
 import { GoalType } from '@/database/types';
-import { GoalFunds } from '@/features/goals/financial-goals';
+import { FinancialGoalWithProgress, GoalFunds } from '@/features/goals/financial-goals';
+import { useLocale } from '@/hooks/use-locale';
+import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { alertMessage } from '@/shared/dialog';
+import { resolveMaterialIcon } from '@/shared/material-icons';
 import { formatMoney } from '@/shared/money';
-import { GoalsManagerStyles } from '../goals-manager.styles';
+import { createGoalsManagerStyles } from '../goals-manager.styles';
 import { GOAL_TYPE_OPTIONS } from './goal-constants';
+
+const DEFAULT_GOAL_TARGET_AMOUNT = 10000000;
+
+export interface GoalFormValues {
+  name: string;
+  type: GoalType;
+  target_amount: number;
+  target_date: string | null;
+  icon: string;
+  color: string;
+  notes: string | null;
+}
 
 export interface GoalFormModalProps {
   visible: boolean;
-  isEditing: boolean;
-  goalName: string;
-  goalType: GoalType;
-  targetAmount: number;
-  targetDate: string;
-  goalIcon: string;
-  goalColor: string;
+  initialGoal: FinancialGoalWithProgress | null;
   funds: GoalFunds | null;
   saving: boolean;
-  locale: string;
-  theme: typeof Colors.light;
-  styles: GoalsManagerStyles;
-  t: (key: string, options?: any) => string;
-  onChangeName: (value: string) => void;
-  onChangeType: (type: GoalType, icon: string) => void;
-  onChangeTargetAmount: (value: number) => void;
-  onChangeTargetDate: (value: string) => void;
-  onChangeColor: (color: string) => void;
-  onChangeIcon: (icon: string) => void;
-  onSave: () => void;
+  onSubmit: (values: GoalFormValues) => void | Promise<void>;
   onClose: () => void;
 }
 
-export function GoalFormModal({
+export function GoalFormModal(props: GoalFormModalProps) {
+  return props.visible ? <GoalFormDraft key={props.initialGoal?.id ?? 'new'} {...props} /> : null;
+}
+
+function GoalFormDraft({
   visible,
-  isEditing,
-  goalName,
-  goalType,
-  targetAmount,
-  targetDate,
-  goalIcon,
-  goalColor,
+  initialGoal,
   funds,
   saving,
-  locale,
-  theme,
-  styles,
-  t,
-  onChangeName,
-  onChangeType,
-  onChangeTargetAmount,
-  onChangeTargetDate,
-  onChangeColor,
-  onChangeIcon,
-  onSave,
+  onSubmit,
   onClose,
 }: GoalFormModalProps) {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const { localeTag } = useLocale();
+  const styles = useThemedStyles(createGoalsManagerStyles);
+
+  const [goalName, setGoalName] = useState(initialGoal?.name ?? '');
+  const [goalType, setGoalType] = useState<GoalType>(initialGoal?.type ?? 'saving');
+  const [targetAmount, setTargetAmount] = useState<number>(
+    initialGoal?.target_amount ?? DEFAULT_GOAL_TARGET_AMOUNT
+  );
+  const [targetDate, setTargetDate] = useState<string>(initialGoal?.target_date ?? '');
+  const [goalIcon, setGoalIcon] = useState<string>(initialGoal?.icon || 'savings');
+  const [goalColor, setGoalColor] = useState<string>(initialGoal?.color || PRESET_COLORS[9]);
+  const notes = initialGoal?.notes ?? '';
+
+  const isEditing = Boolean(initialGoal);
+
+  const handleSave = () => {
+    if (saving || !funds) return;
+    if (!goalName.trim()) {
+      alertMessage(t('common.notice'), t('goals.nameRequired'));
+      return;
+    }
+    const safeTarget = typeof targetAmount === 'number' && !isNaN(targetAmount) ? targetAmount : 0;
+    if (safeTarget <= 0) {
+      alertMessage(t('common.notice'), t('goals.targetRequired'));
+      return;
+    }
+
+    void onSubmit({
+      name: goalName.trim(),
+      type: goalType,
+      target_amount: safeTarget,
+      target_date: targetDate.trim() || null,
+      icon: goalIcon,
+      color: goalColor,
+      notes: notes.trim() || null,
+    });
+  };
+
   return (
     <Modal
       visible={visible}
@@ -84,7 +115,12 @@ export function GoalFormModal({
             <Text style={styles.modalTitle}>
               {isEditing ? t('goals.editTitle') : t('goals.createTitle')}
             </Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
+            >
               <MaterialIcons name="close" size={22} color={theme.text} />
             </TouchableOpacity>
           </View>
@@ -101,7 +137,7 @@ export function GoalFormModal({
                 placeholder={t('goals.namePlaceholder')}
                 placeholderTextColor={theme.textSecondary}
                 value={goalName}
-                onChangeText={onChangeName}
+                onChangeText={setGoalName}
               />
             </View>
 
@@ -114,14 +150,21 @@ export function GoalFormModal({
                     <TouchableOpacity
                       key={item.type}
                       style={[styles.typeChip, isSelected && styles.selectedTypeChip]}
-                      onPress={() => onChangeType(item.type, item.icon)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                      onPress={() => {
+                        setGoalType(item.type);
+                        setGoalIcon(item.icon);
+                      }}
                     >
                       <MaterialIcons
-                        name={item.icon as any}
+                        name={resolveMaterialIcon(item.icon, 'flag')}
                         size={16}
-                        color={isSelected ? '#1A1C2E' : theme.textSecondary}
+                        color={isSelected ? Colors.light.text : theme.textSecondary}
                       />
-                      <Text style={[styles.typeChipText, isSelected && styles.selectedTypeChipText]}>
+                      <Text
+                        style={[styles.typeChipText, isSelected && styles.selectedTypeChipText]}
+                      >
                         {t(item.labelKey)}
                       </Text>
                     </TouchableOpacity>
@@ -133,14 +176,16 @@ export function GoalFormModal({
             <MoneyInput
               label={t('goals.targetAmount')}
               valueMinor={targetAmount}
-              onChangeMinor={onChangeTargetAmount}
+              onChangeMinor={setTargetAmount}
               currency={funds?.currency || 'VND'}
             />
 
             <View style={styles.formGroup}>
               <Text style={styles.formLabel}>{t('goals.availableBalance')}</Text>
               <Text style={styles.currentAmountText}>
-                {funds ? formatMoney(funds.balance, funds.currency, locale) : t('common.loading')}
+                {funds
+                  ? formatMoney(funds.balance, funds.currency, localeTag)
+                  : t('common.loading')}
               </Text>
               <Text style={styles.balanceHelp}>{t('goals.balanceHelp')}</Text>
             </View>
@@ -150,7 +195,7 @@ export function GoalFormModal({
                 label={t('goals.targetDate')}
                 placeholder={t('goals.targetDatePlaceholder')}
                 value={targetDate}
-                onChange={onChangeTargetDate}
+                onChange={setTargetDate}
                 allowClear
               />
             </View>
@@ -158,14 +203,14 @@ export function GoalFormModal({
             <ColorPicker
               label={t('goals.pickColor')}
               selectedColor={goalColor}
-              onSelectColor={onChangeColor}
+              onSelectColor={setGoalColor}
             />
 
             <IconPicker
               label={t('goals.pickIcon')}
               selectedIcon={goalIcon}
               selectedColor={goalColor}
-              onSelectIcon={onChangeIcon}
+              onSelectIcon={setGoalIcon}
             />
           </ScrollView>
 
@@ -173,7 +218,7 @@ export function GoalFormModal({
             <Button
               title={t('goals.save')}
               variant="primary"
-              onPress={onSave}
+              onPress={handleSave}
               loading={saving}
               disabled={!funds || saving}
             />

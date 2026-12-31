@@ -1,9 +1,9 @@
-import React from 'react';
 import { GestureResponderEvent, Pressable, Text, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { Colors } from '@/constants/theme';
-import { ChartsStyles } from './charts.styles';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { createChartsStyles } from './charts.styles';
 
 const DONUT_SIZE = 208;
 const DONUT_CENTER = DONUT_SIZE / 2;
@@ -23,7 +23,6 @@ export interface DonutRingProps {
   selectedItem: DonutRingItem | null;
   categoriesLabel: string;
   trackColor: string;
-  styles: ChartsStyles;
   onSelectItem: (item: DonutRingItem) => void;
 }
 
@@ -61,15 +60,22 @@ function resolvePressPoint(event: GestureResponderEvent): { x: number; y: number
   };
   if (
     typeof target?.getBoundingClientRect === 'function' &&
+    typeof native.clientX === 'number' &&
     Number.isFinite(native.clientX) &&
+    typeof native.clientY === 'number' &&
     Number.isFinite(native.clientY)
   ) {
     const rect = target.getBoundingClientRect();
-    return { x: native.clientX! - rect.left, y: native.clientY! - rect.top };
+    return { x: native.clientX - rect.left, y: native.clientY - rect.top };
   }
 
-  if (Number.isFinite(native.offsetX) && Number.isFinite(native.offsetY)) {
-    return { x: native.offsetX!, y: native.offsetY! };
+  if (
+    typeof native.offsetX === 'number' &&
+    Number.isFinite(native.offsetX) &&
+    typeof native.offsetY === 'number' &&
+    Number.isFinite(native.offsetY)
+  ) {
+    return { x: native.offsetX, y: native.offsetY };
   }
 
   return null;
@@ -81,17 +87,19 @@ export function DonutRing({
   selectedItem,
   categoriesLabel,
   trackColor,
-  styles,
   onSelectItem,
 }: DonutRingProps) {
-  const segments = items.reduce<
-    { item: DonutRingItem; startFraction: number; endFraction: number }[]
-  >((result, item) => {
-    const previous = result[result.length - 1];
-    const startFraction = previous ? previous.endFraction : 0;
-    const endFraction = startFraction + item.amount / totalAmount;
-    return [...result, { item, startFraction, endFraction }];
-  }, []);
+  const styles = useThemedStyles(createChartsStyles);
+  const safeTotal = totalAmount > 0 ? totalAmount : 1;
+
+  const segments: { item: DonutRingItem; startFraction: number; endFraction: number }[] = [];
+  let cursor = 0;
+  for (const item of items) {
+    const startFraction = cursor;
+    const endFraction = startFraction + item.amount / safeTotal;
+    segments.push({ item, startFraction, endFraction });
+    cursor = endFraction;
+  }
 
   const orderedSegments = selectedItem
     ? [
@@ -181,7 +189,7 @@ export function DonutRing({
                 { color: selectedItem.color || Colors.primaryStrong },
               ]}
             >
-              {Math.round((selectedItem.amount / totalAmount) * 100)}%
+              {Math.round((selectedItem.amount / safeTotal) * 100)}%
             </Text>
             <Text style={styles.donutSelectedLabel} numberOfLines={2}>
               {selectedItem.name}

@@ -1,5 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { Colors } from '@/constants/theme';
@@ -42,6 +43,7 @@ export function ColorPicker({
   selectedColor,
   onSelectColor,
 }: ColorPickerProps) {
+  const { t } = useTranslation();
   return (
     <View style={styles.container}>
       {label && <Text style={styles.label}>{label}</Text>}
@@ -50,7 +52,11 @@ export function ColorPicker({
           const isSelected = selectedColor.toLowerCase() === color.toLowerCase();
           return (
             <TouchableOpacity
+              accessibilityRole="button"
+              hitSlop={8}
               key={color}
+              accessibilityLabel={t('common.chooseColor', { color })}
+              accessibilityState={{ selected: isSelected }}
               style={[
                 styles.colorCircle,
                 { backgroundColor: color },
@@ -86,9 +92,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   colorCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({

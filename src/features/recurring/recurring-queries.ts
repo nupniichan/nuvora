@@ -1,12 +1,14 @@
 import { getDatabase } from '@/database/database';
+import { enqueueDbWrite } from '@/database/write-queue';
 import {
   AutomationOccurrenceRow,
   EntryType,
   RecurringRuleRow,
   TransactionType,
 } from '@/database/types';
-import { createTransaction } from '@/features/transactions/transaction-queries';
 import { MonthlyLimitExceededError } from '@/features/budgets/monthly-limits';
+import { createTransaction } from '@/features/transactions/transaction-queries';
+import { getCurrentLanguage } from '@/i18n/language-state';
 import { addDays, appendCurrentTime, formatDateISO } from '@/shared/date-utils';
 import { generateUUID } from '@/shared/uuid';
 import { calculateDueOccurrences } from './recurring-engine';
@@ -39,7 +41,11 @@ export async function getAllRecurringRules(): Promise<RecurringRuleWithDetails[]
   return rules.filter((rule) => rule.type !== 'transfer');
 }
 
-export async function createRecurringRule(data: {
+export function createRecurringRule(data: Parameters<typeof createRecurringRuleOnce>[0]): Promise<RecurringRuleRow> {
+  return enqueueDbWrite(() => createRecurringRuleOnce(data));
+}
+
+async function createRecurringRuleOnce(data: {
   name: string;
   type: TransactionType;
   amount: number;
@@ -58,6 +64,7 @@ export async function createRecurringRule(data: {
   if (data.type !== 'income' && data.type !== 'expense') {
     throw new Error('Transfers are no longer supported.');
   }
+  if (!Number.isSafeInteger(data.amount) || data.amount <= 0) throw new Error('INVALID_AMOUNT');
   const db = getDatabase();
   const id = generateUUID();
   const now = new Date().toISOString();
@@ -98,10 +105,18 @@ export async function createRecurringRule(data: {
   return created;
 }
 
-export async function setRecurringRuleActive(
+export function setRecurringRuleActive(
   ruleId: string,
   isActive: boolean,
   asOfDate: string = formatDateISO(new Date())
+): Promise<void> {
+  return enqueueDbWrite(() => setRecurringRuleActiveOnce(ruleId, isActive, asOfDate));
+}
+
+async function setRecurringRuleActiveOnce(
+  ruleId: string,
+  isActive: boolean,
+  asOfDate: string
 ): Promise<void> {
   const db = getDatabase();
   const now = new Date().toISOString();
@@ -124,14 +139,18 @@ export async function setRecurringRuleActive(
 
 /** Removes the rule and its occurrences. Transactions already recorded are kept. */
 export async function deleteRecurringRule(ruleId: string): Promise<void> {
-  const db = getDatabase();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync(
-      'UPDATE transactions SET recurring_rule_id = ?, occurrence_id = ? WHERE recurring_rule_id = ?;',
-      [null, null, ruleId]
-    );
-    await db.runAsync('DELETE FROM automation_occurrences WHERE recurring_rule_id = ?;', [ruleId]);
-    await db.runAsync('DELETE FROM recurring_rules WHERE id = ?;', [ruleId]);
+  return enqueueDbWrite(async () => {
+    const db = getDatabase();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        'UPDATE transactions SET recurring_rule_id = ?, occurrence_id = ? WHERE recurring_rule_id = ?;',
+        [null, null, ruleId]
+      );
+      await db.runAsync('DELETE FROM automation_occurrences WHERE recurring_rule_id = ?;', [
+        ruleId,
+      ]);
+      await db.runAsync('DELETE FROM recurring_rules WHERE id = ?;', [ruleId]);
+    });
   });
 }
 
@@ -151,7 +170,10 @@ export async function getPendingOccurrences(): Promise<PendingOccurrenceWithRule
   return occurrences.filter((occurrence) => occurrence.rule_type !== 'transfer');
 }
 
-export async function confirmOccurrence(occurrenceId: string, monthlyLimitApproval?: string): Promise<void> {
+export async function confirmOccurrence(
+  occurrenceId: string,
+  monthlyLimitApproval?: string
+): Promise<void> {
   const db = getDatabase();
   const occurrence = await db.getFirstAsync<AutomationOccurrenceRow>(
     `SELECT * FROM automation_occurrences WHERE id = ? AND status = 'pending';`,
@@ -165,6 +187,7 @@ export async function confirmOccurrence(occurrenceId: string, monthlyLimitApprov
   );
   if (!rule || rule.type === 'transfer') return;
 
+  const notePrefix = getCurrentLanguage() === 'en' ? 'Recurring' : 'Định kỳ';
   await createTransaction({
     type: rule.type as EntryType,
     amount: rule.amount,
@@ -174,12 +197,16 @@ export async function confirmOccurrence(occurrenceId: string, monthlyLimitApprov
     recurringRuleId: rule.id,
     occurrenceId: occurrence.id,
     date: appendCurrentTime(occurrence.scheduled_date),
-    note: `Định kỳ: ${rule.name}`,
+    note: `${notePrefix}: ${rule.name}`,
     monthlyLimitApproval,
   });
 }
 
-export async function skipOccurrence(occurrenceId: string): Promise<void> {
+export function skipOccurrence(occurrenceId: string): Promise<void> {
+  return enqueueDbWrite(() => skipOccurrenceOnce(occurrenceId));
+}
+
+async function skipOccurrenceOnce(occurrenceId: string): Promise<void> {
   const db = getDatabase();
   const now = new Date().toISOString();
   await db.runAsync(
@@ -200,6 +227,7 @@ export async function processRecurringCatchUp(
 
   let createdCount = 0;
   let processedCount = 0;
+  const autoNotePrefix = getCurrentLanguage() === 'en' ? 'Auto recurring' : 'Tự động định kỳ';
 
   for (const rule of activeRules) {
     if (rule.type === 'transfer') continue;
@@ -211,11 +239,11 @@ export async function processRecurringCatchUp(
 
     const dueDates = calculateDueOccurrences(
       {
-        frequency: rule.frequency as any,
+        frequency: rule.frequency,
         interval: rule.interval,
         day_of_month: rule.day_of_month,
         day_of_week: rule.day_of_week,
-        month_end_behavior: rule.month_end_behavior as any,
+        month_end_behavior: rule.month_end_behavior,
         start_date: rule.start_date,
         end_date: rule.end_date,
       },
@@ -224,7 +252,6 @@ export async function processRecurringCatchUp(
     );
 
     for (const scheduledDate of dueDates) {
-
       const existing = await db.getFirstAsync<AutomationOccurrenceRow>(
         `SELECT id FROM automation_occurrences WHERE recurring_rule_id = ? AND scheduled_date = ?;`,
         [rule.id, scheduledDate]
@@ -235,7 +262,8 @@ export async function processRecurringCatchUp(
 
       await db.runAsync(
         `INSERT INTO automation_occurrences (id, recurring_rule_id, scheduled_date, status)
-         VALUES (?, ?, ?, 'pending');`, [occurrenceId, rule.id, scheduledDate]
+         VALUES (?, ?, ?, 'pending');`,
+        [occurrenceId, rule.id, scheduledDate]
       );
       if (rule.behavior === 'auto_post') {
         try {
@@ -248,7 +276,7 @@ export async function processRecurringCatchUp(
             recurringRuleId: rule.id,
             occurrenceId,
             date: appendCurrentTime(scheduledDate),
-            note: `Tự động định kỳ: ${rule.name}`,
+            note: `${autoNotePrefix}: ${rule.name}`,
           });
 
           processedCount++;

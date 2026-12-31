@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Easing, LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
 import Svg, {
   Circle,
@@ -9,8 +9,10 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
+import { useAnimationActive } from '@/hooks/use-animation-active';
 
 export function BalanceCardScenery() {
+  const isActive = useAnimationActive();
   const [dimensions, setDimensions] = useState({ width: 360, height: 190 });
 
   const [cloudFarX] = useState(() => new Animated.Value(0));
@@ -21,12 +23,16 @@ export function BalanceCardScenery() {
   const [ambientSparklePulse] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    if (!isActive) {
+      return;
+    }
+
     const cloudFarAnimation = Animated.loop(
       Animated.timing(cloudFarX, {
         toValue: 1,
         duration: 42000,
         easing: Easing.linear,
-        useNativeDriver: false,
+        useNativeDriver: Platform.OS !== 'web',
         isInteraction: false,
       })
     );
@@ -36,7 +42,7 @@ export function BalanceCardScenery() {
         toValue: 1,
         duration: 30000,
         easing: Easing.linear,
-        useNativeDriver: false,
+        useNativeDriver: Platform.OS !== 'web',
         isInteraction: false,
       })
     );
@@ -46,7 +52,7 @@ export function BalanceCardScenery() {
         toValue: 1,
         duration: 3200,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: false,
+        useNativeDriver: Platform.OS !== 'web',
         isInteraction: false,
       })
     );
@@ -58,7 +64,7 @@ export function BalanceCardScenery() {
           toValue: 1,
           duration: 3200,
           easing: Easing.out(Easing.quad),
-          useNativeDriver: false,
+          useNativeDriver: Platform.OS !== 'web',
           isInteraction: false,
         }),
       ])
@@ -70,14 +76,14 @@ export function BalanceCardScenery() {
           toValue: 1,
           duration: 1800,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
+          useNativeDriver: Platform.OS !== 'web',
           isInteraction: false,
         }),
         Animated.timing(cottageWindowGlow, {
           toValue: 0.65,
           duration: 1800,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
+          useNativeDriver: Platform.OS !== 'web',
           isInteraction: false,
         }),
       ])
@@ -89,14 +95,14 @@ export function BalanceCardScenery() {
           toValue: 1,
           duration: 2600,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
+          useNativeDriver: Platform.OS !== 'web',
           isInteraction: false,
         }),
         Animated.timing(ambientSparklePulse, {
           toValue: 0,
           duration: 2600,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: false,
+          useNativeDriver: Platform.OS !== 'web',
           isInteraction: false,
         }),
       ])
@@ -118,6 +124,7 @@ export function BalanceCardScenery() {
       sparkleAnimation.stop();
     };
   }, [
+    isActive,
     cloudFarX,
     cloudNearX,
     chimneySmokeProgress,
@@ -129,7 +136,11 @@ export function BalanceCardScenery() {
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width: layoutWidth, height: layoutHeight } = event.nativeEvent.layout;
     if (layoutWidth > 0 && layoutHeight > 0) {
-      setDimensions({ width: layoutWidth, height: layoutHeight });
+      setDimensions((prev) =>
+        prev.width === layoutWidth && prev.height === layoutHeight
+          ? prev
+          : { width: layoutWidth, height: layoutHeight }
+      );
     }
   };
 

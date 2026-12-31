@@ -1,12 +1,14 @@
 import React from 'react';
 
+import { DatePicker, DatePickerProps } from '../date-picker';
+
 jest.mock('@expo/vector-icons', () => ({
   MaterialIcons: () => null,
 }));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: any) => options?.defaultValue || key,
+    t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue || key,
     i18n: { language: 'vi' },
   }),
 }));
@@ -31,50 +33,63 @@ jest.mock('@/constants/theme', () => ({
 }));
 
 jest.mock('react-native', () => ({
-  Platform: { OS: 'web', select: (obj: any) => obj.default ?? obj.web },
-  StyleSheet: { create: (styles: any) => styles },
-  Text: ({ children }: any) => children,
-  View: ({ children }: any) => children,
-  Modal: ({ children }: any) => children,
-  TouchableOpacity: ({ children }: any) => children,
-  Pressable: ({ children }: any) => children,
+  Platform: {
+    OS: 'web',
+    select: (obj: { default?: unknown; web?: unknown }) => obj.default ?? obj.web,
+  },
+  StyleSheet: { create: <T,>(styles: T): T => styles },
+  Text: ({ children }: { children?: React.ReactNode }) => children,
+  View: ({ children }: { children?: React.ReactNode }) => children,
+  Modal: ({ children }: { children?: React.ReactNode }) => children,
+  TouchableOpacity: ({ children }: { children?: React.ReactNode }) => children,
+  Pressable: ({ children }: { children?: React.ReactNode }) => children,
 }));
 
 jest.mock('@/components/ui/button', () => ({
   Button: () => null,
 }));
 
-import { DatePicker, DatePickerProps } from '../date-picker';
-
 function createDatePickerHarness(props: DatePickerProps) {
-  const stateMap = new Map<number, any>();
-  const refMap = new Map<number, any>();
+  const stateMap = new Map<number, unknown>();
+  const refMap = new Map<number, { current: unknown }>();
   let stateIndex = 0;
   let refIndex = 0;
 
-  jest.spyOn(React, 'useState').mockImplementation(((initialValue: any) => {
+  jest.spyOn(React, 'useState').mockImplementation(((initialValue: unknown) => {
     const idx = stateIndex++;
     if (!stateMap.has(idx)) {
-      stateMap.set(idx, typeof initialValue === 'function' ? initialValue() : initialValue);
+      stateMap.set(
+        idx,
+        typeof initialValue === 'function' ? (initialValue as () => unknown)() : initialValue
+      );
     }
-    const setState = (newVal: any) => {
-      const next = typeof newVal === 'function' ? newVal(stateMap.get(idx)) : newVal;
+    const setState = (newVal: unknown) => {
+      const next =
+        typeof newVal === 'function'
+          ? (newVal as (prev: unknown) => unknown)(stateMap.get(idx))
+          : newVal;
       stateMap.set(idx, next);
     };
     return [stateMap.get(idx), setState];
-  }) as any);
+  }) as unknown as typeof React.useState);
 
-  jest.spyOn(React, 'useRef').mockImplementation(((initialValue: any) => {
+  jest.spyOn(React, 'useRef').mockImplementation(((initialValue: unknown) => {
     const idx = refIndex++;
     if (!refMap.has(idx)) {
       refMap.set(idx, { current: initialValue });
     }
     return refMap.get(idx);
-  }) as any);
+  }) as unknown as typeof React.useRef);
 
-  jest.spyOn(React, 'useCallback').mockImplementation(((fn: any) => fn) as any);
-  jest.spyOn(React, 'useMemo').mockImplementation(((fn: any) => fn()) as any);
-  jest.spyOn(React, 'useEffect').mockImplementation((() => {}) as any);
+  jest
+    .spyOn(React, 'useCallback')
+    .mockImplementation(((fn: unknown) => fn) as unknown as typeof React.useCallback);
+  jest
+    .spyOn(React, 'useMemo')
+    .mockImplementation(((fn: () => unknown) => fn()) as unknown as typeof React.useMemo);
+  jest
+    .spyOn(React, 'useEffect')
+    .mockImplementation((() => {}) as unknown as typeof React.useEffect);
 
   const render = () => {
     stateIndex = 0;

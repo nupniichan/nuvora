@@ -1,8 +1,10 @@
-import React from 'react';
+import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
+  StyleProp,
   StyleSheet,
   Text,
+  TextStyle,
   TouchableOpacity,
   TouchableOpacityProps,
   View,
@@ -15,7 +17,8 @@ export interface ButtonProps extends TouchableOpacityProps {
   title: string;
   variant?: 'primary' | 'secondary' | 'accent' | 'destructive' | 'outline';
   loading?: boolean;
-  icon?: React.ReactNode;
+  icon?: ReactNode;
+  textStyle?: StyleProp<TextStyle>;
 }
 
 export function Button({
@@ -27,7 +30,7 @@ export function Button({
   style,
   textStyle,
   ...props
-}: ButtonProps & { textStyle?: any }) {
+}: ButtonProps) {
   const theme = useTheme();
   const getBackgroundColor = () => {
     if (disabled) return theme.backgroundSelected;
@@ -51,19 +54,22 @@ export function Button({
     if (disabled) return theme.textSecondary;
     switch (variant) {
       case 'primary':
-        return '#202033';
+        return Colors.light.text;
       case 'accent':
         return Colors.accentDark;
       case 'secondary':
         return theme.text;
       case 'destructive':
-        return '#FFFFFF';
+        return Colors.light.surface;
       case 'outline':
         return Colors.primaryStrong;
       default:
-        return '#202033';
+        return Colors.light.text;
     }
   };
+
+  const backgroundColor = getBackgroundColor();
+  const textColor = getTextColor();
 
   return (
     <TouchableOpacity
@@ -71,7 +77,7 @@ export function Button({
       accessibilityState={{ disabled: !!disabled || loading, busy: loading }}
       style={[
         styles.button,
-        { backgroundColor: getBackgroundColor() },
+        { backgroundColor },
         variant === 'outline' && [styles.outlineBorder, { borderColor: Colors.primaryDark }],
         style,
       ]}
@@ -80,11 +86,11 @@ export function Button({
       {...props}
     >
       {loading ? (
-        <ActivityIndicator color={getTextColor()} />
+        <ActivityIndicator color={textColor} />
       ) : (
         <View style={styles.contentRow}>
           {icon ? <View style={styles.iconWrapper}>{icon}</View> : null}
-          <Text style={[styles.text, { color: getTextColor() }, textStyle]}>{title}</Text>
+          <Text style={[styles.text, { color: textColor }, textStyle]}>{title}</Text>
         </View>
       )}
     </TouchableOpacity>

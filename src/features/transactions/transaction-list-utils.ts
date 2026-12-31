@@ -28,6 +28,7 @@ const FUND_TYPES = new Set<TransactionRow['type']>([
   'fund_withdrawal',
   'fund_transfer',
 ]);
+const searchCache = new WeakMap<TransactionRow, { source: string; normalized: string }>();
 
 export function normalizeSearchText(value: string): string {
   return value
@@ -65,14 +66,20 @@ export function filterAndSortTransactions(
 
     if (normalizedQuery) {
       const category = tx.category_id ? categoriesById.get(tx.category_id) : undefined;
-      const haystack = [
+      const source = [
         tx.note ?? '',
         category?.name ?? '',
         category?.group_name ?? '',
         String(tx.amount),
       ]
-        .map(normalizeSearchText)
+        .map((value) => value.trim())
         .join(' ');
+      let cached = searchCache.get(tx);
+      if (!cached || cached.source !== source) {
+        cached = { source, normalized: normalizeSearchText(source) };
+        searchCache.set(tx, cached);
+      }
+      const haystack = cached.normalized;
       if (!haystack.includes(normalizedQuery)) return false;
     }
 

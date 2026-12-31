@@ -1,4 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -16,52 +18,81 @@ import { Card } from '@/components/ui/card';
 import { MoneyInput } from '@/components/ui/money-input';
 import { Colors } from '@/constants/theme';
 import { FundRow } from '@/database/types';
+import { useLocale } from '@/hooks/use-locale';
+import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { alertMessage } from '@/shared/dialog';
+import { resolveMaterialIcon } from '@/shared/material-icons';
 import { formatMoney } from '@/shared/money';
-import { FundsManagerStyles } from '../funds-manager.styles';
+import { createFundsManagerStyles } from '../funds-manager.styles';
+
+export interface FundTransferValues {
+  amount: number;
+  note?: string;
+  targetFundId?: string;
+}
 
 export interface FundTransferModalProps {
   visible: boolean;
   transferType: 'deposit' | 'withdraw' | 'transfer';
   activeFund: FundRow | null;
   funds: FundRow[];
-  targetFundId: string;
   walletBalance: number;
-  amount: number;
-  note: string;
   currency: string;
-  locale: string;
   transferring: boolean;
-  theme: typeof Colors.light;
-  styles: FundsManagerStyles;
-  t: (key: string, options?: any) => string;
-  onSelectTargetFund: (fundId: string) => void;
-  onChangeAmount: (value: number) => void;
-  onChangeNote: (value: string) => void;
-  onConfirm: () => void;
+  onSubmit: (values: FundTransferValues) => void | Promise<void>;
   onClose: () => void;
 }
 
-export function FundTransferModal({
+function getDefaultTargetFundId(funds: FundRow[], activeFund: FundRow | null): string {
+  return funds.find((f) => f.id !== activeFund?.id)?.id ?? '';
+}
+
+export function FundTransferModal(props: FundTransferModalProps) {
+  return props.visible ? (
+    <FundTransferDraft key={`${props.activeFund?.id}:${props.transferType}`} {...props} />
+  ) : null;
+}
+
+function FundTransferDraft({
   visible,
   transferType,
   activeFund,
   funds,
-  targetFundId,
   walletBalance,
-  amount,
-  note,
   currency,
-  locale,
   transferring,
-  theme,
-  styles,
-  t,
-  onSelectTargetFund,
-  onChangeAmount,
-  onChangeNote,
-  onConfirm,
+  onSubmit,
   onClose,
 }: FundTransferModalProps) {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const { localeTag } = useLocale();
+  const styles = useThemedStyles(createFundsManagerStyles);
+
+  const [amount, setAmount] = useState<number>(0);
+  const [note, setNote] = useState('');
+  const [targetFundId, setTargetFundId] = useState<string>(() =>
+    getDefaultTargetFundId(funds, activeFund)
+  );
+
+  const handleConfirm = () => {
+    if (!activeFund || transferring) return;
+    if (amount <= 0) {
+      alertMessage(t('common.notice'), t('funds.amountRequired'));
+      return;
+    }
+    if (transferType === 'transfer' && (!targetFundId || targetFundId === activeFund.id)) {
+      alertMessage(t('common.notice'), t('funds.targetFundRequired'));
+      return;
+    }
+    void onSubmit({
+      amount,
+      note: note.trim() || undefined,
+      targetFundId: transferType === 'transfer' ? targetFundId : undefined,
+    });
+  };
+
   return (
     <Modal
       visible={visible}
@@ -78,7 +109,13 @@ export function FundTransferModal({
                 ? t('funds.withdrawTitle')
                 : t('funds.transferTitle')}
           </Text>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+          <TouchableOpacity
+            hitSlop={8}
+            onPress={onClose}
+            style={styles.closeBtn}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.close')}
+          >
             <MaterialIcons name="close" size={22} color={theme.text} />
           </TouchableOpacity>
         </View>
@@ -98,13 +135,13 @@ export function FundTransferModal({
                   <Text style={styles.contextLabel}>
                     {t('funds.fromFund')}:{' '}
                     <Text style={styles.contextValue}>
-                      {t('funds.sourceWallet')} ({formatMoney(walletBalance, currency, locale)})
+                      {t('funds.sourceWallet')} ({formatMoney(walletBalance, currency, localeTag)})
                     </Text>
                   </Text>
                   <Text style={styles.contextLabel}>
                     {t('funds.toFund')}:{' '}
                     <Text style={styles.contextValue}>
-                      {activeFund?.name} ({formatMoney(activeFund?.balance ?? 0, currency, locale)})
+                      {activeFund?.name} ({formatMoney(activeFund?.balance ?? 0, currency, localeTag)})
                     </Text>
                   </Text>
                 </>
@@ -114,13 +151,13 @@ export function FundTransferModal({
                   <Text style={styles.contextLabel}>
                     {t('funds.fromFund')}:{' '}
                     <Text style={styles.contextValue}>
-                      {activeFund?.name} ({formatMoney(activeFund?.balance ?? 0, currency, locale)})
+                      {activeFund?.name} ({formatMoney(activeFund?.balance ?? 0, currency, localeTag)})
                     </Text>
                   </Text>
                   <Text style={styles.contextLabel}>
                     {t('funds.toFund')}:{' '}
                     <Text style={styles.contextValue}>
-                      {t('funds.destinationWallet')} ({formatMoney(walletBalance, currency, locale)})
+                      {t('funds.destinationWallet')} ({formatMoney(walletBalance, currency, localeTag)})
                     </Text>
                   </Text>
                 </>
@@ -129,7 +166,7 @@ export function FundTransferModal({
                 <Text style={styles.contextLabel}>
                   {t('funds.fromFund')}:{' '}
                   <Text style={styles.contextValue}>
-                    {activeFund?.name} ({formatMoney(activeFund?.balance ?? 0, currency, locale)})
+                    {activeFund?.name} ({formatMoney(activeFund?.balance ?? 0, currency, localeTag)})
                   </Text>
                 </Text>
               )}
@@ -145,19 +182,39 @@ export function FundTransferModal({
                       const isSelected = f.id === targetFundId;
                       return (
                         <TouchableOpacity
+                          hitSlop={8}
                           key={f.id}
-                          style={[styles.fundSelectOption, isSelected && styles.fundSelectOptionActive]}
-                          onPress={() => onSelectTargetFund(f.id)}
+                          style={[
+                            styles.fundSelectOption,
+                            isSelected && styles.fundSelectOptionActive,
+                          ]}
+                          onPress={() => setTargetFundId(f.id)}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: isSelected }}
                         >
-                          <View style={[styles.fundOptionBadge, { backgroundColor: f.color || Colors.primaryDark }]}>
-                            <MaterialIcons name={(f.icon as any) || 'savings'} size={16} color="#FFF" />
+                          <View
+                            style={[
+                              styles.fundOptionBadge,
+                              { backgroundColor: f.color || Colors.primaryDark },
+                            ]}
+                          >
+                            <MaterialIcons
+                              name={resolveMaterialIcon(f.icon, 'savings')}
+                              size={16}
+                              color="#FFF"
+                            />
                           </View>
                           <View style={styles.fundOptionDetails}>
-                            <Text style={[styles.fundOptionName, isSelected && styles.fundOptionNameActive]}>
+                            <Text
+                              style={[
+                                styles.fundOptionName,
+                                isSelected && styles.fundOptionNameActive,
+                              ]}
+                            >
                               {f.name}
                             </Text>
                             <Text style={styles.fundOptionBalance}>
-                              {formatMoney(f.balance, f.currency, locale)}
+                              {formatMoney(f.balance, f.currency, localeTag)}
                             </Text>
                           </View>
                           {isSelected && (
@@ -175,7 +232,7 @@ export function FundTransferModal({
                 label={t('funds.amount')}
                 currency={currency}
                 valueMinor={amount}
-                onChangeMinor={onChangeAmount}
+                onChangeMinor={setAmount}
               />
             </View>
 
@@ -186,7 +243,7 @@ export function FundTransferModal({
                 placeholder={t('funds.notePlaceholder')}
                 placeholderTextColor={theme.textSecondary}
                 value={note}
-                onChangeText={onChangeNote}
+                onChangeText={setNote}
               />
             </View>
           </ScrollView>
@@ -195,7 +252,7 @@ export function FundTransferModal({
             <Button
               title={t('common.confirm')}
               variant="primary"
-              onPress={onConfirm}
+              onPress={handleConfirm}
               loading={transferring}
               disabled={amount <= 0}
             />

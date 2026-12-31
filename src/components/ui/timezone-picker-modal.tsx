@@ -1,5 +1,3 @@
-import { useTheme } from '@/hooks/use-theme';
-import { createTimezonePickerModalStyles } from './timezone-picker-modal.styles';
 import { MaterialIcons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,12 +12,16 @@ import {
 } from 'react-native';
 
 import { Colors } from '@/constants/theme';
+import { useLocale } from '@/hooks/use-locale';
+import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
 import {
   SYSTEM_TIMEZONE_VALUE,
   TIMEZONE_OPTIONS,
   TimezoneOption,
   getSystemGmtString,
 } from '@/services/timezone/timezone-service';
+import { createTimezonePickerModalStyles } from './timezone-picker-modal.styles';
 
 export interface TimezonePickerModalProps {
   visible: boolean;
@@ -35,10 +37,10 @@ export function TimezonePickerModal({
   onClose,
 }: TimezonePickerModalProps) {
   const theme = useTheme();
-  const styles = createTimezonePickerModalStyles(theme);
-  const { t, i18n } = useTranslation();
+  const styles = useThemedStyles(createTimezonePickerModalStyles);
+  const { t } = useTranslation();
+  const { isVi } = useLocale();
   const [searchQuery, setSearchQuery] = useState('');
-  const isVi = (i18n.language || 'vi').startsWith('vi');
 
   const systemGmt = useMemo(() => getSystemGmtString(), []);
 
@@ -68,8 +70,12 @@ export function TimezonePickerModal({
 
     return (
       <TouchableOpacity
+        accessibilityRole="button"
+        hitSlop={8}
         style={[styles.itemRow, selected && styles.itemRowSelected]}
         onPress={() => handleSelect(item.key)}
+        accessibilityLabel={`${item.gmtBadge} ${name}`}
+        accessibilityState={{ selected }}
         activeOpacity={0.7}
       >
         <View style={styles.itemInfo}>
@@ -85,7 +91,7 @@ export function TimezonePickerModal({
         <MaterialIcons
           name={selected ? 'radio-button-checked' : 'radio-button-unchecked'}
           size={20}
-          color={selected ? Colors.primaryStrong : Colors.light.border}
+          color={selected ? Colors.primaryStrong : theme.border}
         />
       </TouchableOpacity>
     );
@@ -106,8 +112,14 @@ export function TimezonePickerModal({
               <MaterialIcons name="schedule" size={22} color={Colors.primaryStrong} />
               <Text style={styles.title}>{t('settings.selectTimezone')}</Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <MaterialIcons name="close" size={22} color={Colors.light.text} />
+            <TouchableOpacity
+              onPress={onClose}
+              style={styles.closeBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
+            >
+              <MaterialIcons name="close" size={22} color={theme.text} />
             </TouchableOpacity>
           </View>
 
@@ -115,11 +127,11 @@ export function TimezonePickerModal({
 
           {/* Search Box */}
           <View style={styles.searchBox}>
-            <MaterialIcons name="search" size={20} color={Colors.light.textSecondary} />
+            <MaterialIcons name="search" size={20} color={theme.textSecondary} />
             <TextInput
               style={styles.searchInput}
               placeholder={t('settings.searchTimezone')}
-              placeholderTextColor={Colors.light.textSecondary}
+              placeholderTextColor={theme.textSecondary}
               value={searchQuery}
               onChangeText={setSearchQuery}
               autoCapitalize="none"
@@ -127,16 +139,24 @@ export function TimezonePickerModal({
               clearButtonMode="while-editing"
             />
             {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <MaterialIcons name="cancel" size={18} color={Colors.light.textSecondary} />
+              <TouchableOpacity
+                hitSlop={8}
+                onPress={() => setSearchQuery('')}
+                accessibilityRole="button"
+                accessibilityLabel={t('datePicker.clear')}
+              >
+                <MaterialIcons name="cancel" size={18} color={theme.textSecondary} />
               </TouchableOpacity>
             )}
           </View>
 
           {/* System Default Pinned Card */}
           <TouchableOpacity
+            accessibilityRole="button"
+            hitSlop={8}
             style={[styles.systemCard, isSystemSelected && styles.itemRowSelected]}
             onPress={() => handleSelect(SYSTEM_TIMEZONE_VALUE)}
+            accessibilityState={{ selected: isSystemSelected }}
             activeOpacity={0.7}
           >
             <View style={styles.itemInfo}>
@@ -155,7 +175,7 @@ export function TimezonePickerModal({
             <MaterialIcons
               name={isSystemSelected ? 'radio-button-checked' : 'radio-button-unchecked'}
               size={20}
-              color={isSystemSelected ? Colors.primaryStrong : Colors.light.border}
+              color={isSystemSelected ? Colors.primaryStrong : theme.border}
             />
           </TouchableOpacity>
 
@@ -170,10 +190,8 @@ export function TimezonePickerModal({
             keyboardShouldPersistTaps="handled"
             ListEmptyComponent={
               <View style={styles.emptyState}>
-                <MaterialIcons name="search-off" size={36} color={Colors.light.textSecondary} />
-                <Text style={styles.emptyText}>
-                  {isVi ? 'Không tìm thấy múi giờ phù hợp' : 'No matching timezone found'}
-                </Text>
+                <MaterialIcons name="search-off" size={36} color={theme.textSecondary} />
+                <Text style={styles.emptyText}>{t('settings.noMatchingTimezone')}</Text>
               </View>
             }
           />

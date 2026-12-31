@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Animated,
@@ -37,6 +37,23 @@ export function AnimatedSplashScreen({
   const [screenOpacity] = useState(() => new Animated.Value(1));
 
   const [hasFinished, setHasFinished] = useState(false);
+
+  const fullSequenceRef = useRef<Animated.CompositeAnimation | null>(null);
+  const skipAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const hasCompletedRef = useRef(false);
+  const isSkippingRef = useRef(false);
+  const onAnimationCompleteRef = useRef(onAnimationComplete);
+
+  useEffect(() => {
+    onAnimationCompleteRef.current = onAnimationComplete;
+  }, [onAnimationComplete]);
+
+  const completeOnce = useCallback(() => {
+    if (hasCompletedRef.current) return;
+    hasCompletedRef.current = true;
+    setHasFinished(true);
+    onAnimationCompleteRef.current?.();
+  }, []);
 
   useEffect(() => {
     const enterAnimation = Animated.parallel([
@@ -123,22 +140,27 @@ export function AnimatedSplashScreen({
       }),
     ]);
 
-    fullSequence.start(() => {
-      setHasFinished(true);
-      onAnimationComplete?.();
+    fullSequenceRef.current = fullSequence;
+    fullSequence.start(({ finished }) => {
+      if (finished) {
+        completeOnce();
+      }
     });
 
     return () => {
       fullSequence.stop();
+      fullSequenceRef.current = null;
+      skipAnimationRef.current?.stop();
+      skipAnimationRef.current = null;
     };
   }, [
     autoHideDuration,
+    completeOnce,
     glowOpacity,
     glowScale,
     isNative,
     logoOpacity,
     logoScale,
-    onAnimationComplete,
     screenOpacity,
     shiftX,
     subtitleOpacity,
@@ -148,14 +170,21 @@ export function AnimatedSplashScreen({
   ]);
 
   const handleSkip = () => {
-    if (hasFinished) return;
-    Animated.timing(screenOpacity, {
+    if (hasFinished || hasCompletedRef.current || isSkippingRef.current) return;
+    isSkippingRef.current = true;
+    fullSequenceRef.current?.stop();
+    fullSequenceRef.current = null;
+
+    const skipFade = Animated.timing(screenOpacity, {
       toValue: 0,
       duration: 200,
       useNativeDriver: isNative,
-    }).start(() => {
-      setHasFinished(true);
-      onAnimationComplete?.();
+    });
+    skipAnimationRef.current = skipFade;
+    skipFade.start(({ finished }) => {
+      if (finished) {
+        completeOnce();
+      }
     });
   };
 

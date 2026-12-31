@@ -7,6 +7,7 @@ import { Colors } from '@/constants/theme';
 import { CalendarTransaction } from '@/features/insights/calendar-data';
 import { isEditableTransaction } from '@/features/transactions/transaction-queries';
 import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
 import { formatMoney } from '@/shared/money';
 import { createTransactionRowsStyles } from './transaction-rows.styles';
 
@@ -19,7 +20,7 @@ interface Props {
 
 export function TransactionRows({ transactions, fallbackTitle, getSubtitle, onPress }: Props) {
   const theme = useTheme();
-  const styles = createTransactionRowsStyles(theme);
+  const styles = useThemedStyles(createTransactionRowsStyles);
   const { t } = useTranslation();
 
   return transactions.map((transaction, index) => {
@@ -42,7 +43,8 @@ export function TransactionRows({ transactions, fallbackTitle, getSubtitle, onPr
           <Text style={styles.subtitle}>{getSubtitle(transaction)}</Text>
         </View>
         <Text style={[styles.amount, { color: isIncome ? Colors.income : Colors.expense }]}>
-          {isIncome ? '+' : '-'}{formatMoney(transaction.amount, transaction.currency)}
+          {isIncome ? '+' : '-'}
+          {formatMoney(transaction.amount, transaction.currency)}
         </Text>
         <MaterialIcons
           name={editable ? 'chevron-right' : 'lock-outline'}

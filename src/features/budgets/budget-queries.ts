@@ -1,15 +1,42 @@
-import { getDatabase } from '@/database/database';
+import { getDatabase, withWriteTransaction } from '@/database/database';
+import { enqueueDbWrite } from '@/database/write-queue';
 import {
   BudgetAllocationRow,
   BudgetPeriodType,
   BudgetRow,
+  TransactionStatus,
+  TransactionType,
 } from '@/database/types';
+import { getCurrentLanguage } from '@/i18n/language-state';
 import { generateUUID } from '@/shared/uuid';
 import { getMonthlyLimit } from './monthly-limits';
 
 export const GOAL_COMPLETION_CATEGORY_ID = 'goal_completion';
 export const UNCATEGORIZED_INCOME_ID = 'uncategorized_income';
 export const UNCATEGORIZED_EXPENSE_ID = 'uncategorized_expense';
+
+const CATEGORY_BATCH_SIZE = 500;
+
+interface MonthlyTxRow {
+  id: string;
+  type: TransactionType;
+  amount: number;
+  category_id: string | null;
+  currency: string;
+  status: TransactionStatus;
+  category_name: string | null;
+  category_icon: string | null;
+  category_color: string | null;
+  group_name: string | null;
+}
+
+interface CategoryLookupRow {
+  id: string;
+  name: string;
+  icon: string | null;
+  color: string | null;
+  group_name: string | null;
+}
 
 export interface CategoryIncomeSummary {
   categoryId: string;
@@ -79,29 +106,54 @@ export async function getOrCreateActiveBudget(
   month: number,
   currency: string = 'VND'
 ): Promise<BudgetRow> {
-  const active = await getActiveBudget();
-  if (active) return active;
-
   const monthStr = String(month).padStart(2, '0');
   const startDate = `${year}-${monthStr}-01`;
-  const name = `Ngân sách Tháng ${month}/${year}`;
+  const name =
+    getCurrentLanguage() === 'en'
+      ? `Monthly Budget ${month}/${year}`
+      : `Ngân sách Tháng ${month}/${year}`;
 
-  return await createBudget({
-    name,
-    period_type: 'monthly',
-    start_date: startDate,
-    currency,
+  return enqueueDbWrite(async () => {
+    let budget: BudgetRow | null = null;
+    await withWriteTransaction(async (db) => {
+      budget = await db.getFirstAsync<BudgetRow>(
+        'SELECT * FROM budgets WHERE is_active = 1 ORDER BY created_at DESC LIMIT 1;'
+      );
+      if (!budget) budget = await createBudgetInTransaction(db, {
+        name, period_type: 'monthly', start_date: startDate, currency,
+      });
+    });
+    if (!budget) throw new Error('BUDGET_NOT_FOUND');
+    return budget;
   });
 }
 
-export async function createBudget(data: {
+interface CreateBudgetData {
   name: string;
   period_type: BudgetPeriodType;
   start_date: string;
   currency: string;
   total_budget?: number | null;
-}): Promise<BudgetRow> {
-  const db = getDatabase();
+}
+
+export function createBudget(data: CreateBudgetData): Promise<BudgetRow> {
+  return enqueueDbWrite(async () => {
+    let budget: BudgetRow | null = null;
+    await withWriteTransaction(async (db) => {
+      budget = await createBudgetInTransaction(db, data);
+    });
+    if (!budget) throw new Error('BUDGET_NOT_FOUND');
+    return budget;
+  });
+}
+
+async function createBudgetInTransaction(
+  db: ReturnType<typeof getDatabase>, data: CreateBudgetData
+): Promise<BudgetRow> {
+  if (data.total_budget != null &&
+    (!Number.isSafeInteger(data.total_budget) || data.total_budget < 0)) {
+    throw new Error('INVALID_AMOUNT');
+  }
   const now = new Date().toISOString();
   const id = generateUUID();
 
@@ -110,11 +162,20 @@ export async function createBudget(data: {
   await db.runAsync(
     `INSERT INTO budgets (id, name, period_type, start_date, currency, total_budget, is_active, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?);`,
-    [id, data.name, data.period_type, data.start_date, data.currency, data.total_budget ?? null, now, now]
+    [
+      id,
+      data.name,
+      data.period_type,
+      data.start_date,
+      data.currency,
+      data.total_budget ?? null,
+      now,
+      now,
+    ]
   );
 
   const created = await db.getFirstAsync<BudgetRow>(`SELECT * FROM budgets WHERE id = ?;`, [id]);
-  if (!created) throw new Error('Không thể tạo ngân sách');
+  if (!created) throw new Error('BUDGET_NOT_FOUND');
   return created;
 }
 
@@ -123,45 +184,49 @@ export async function setCategorySpendingLimit(
   categoryId: string,
   limitAmount: number | null
 ): Promise<void> {
-  const db = getDatabase();
-
-  if (limitAmount === null || limitAmount <= 0) {
-
-    await db.runAsync(
-      `DELETE FROM budget_allocations WHERE budget_id = ? AND category_id = ?;`,
-      [budgetId, categoryId]
-    );
-    return;
+  if (limitAmount !== null && !Number.isSafeInteger(limitAmount)) {
+    throw new Error('INVALID_AMOUNT');
   }
+  return enqueueDbWrite(async () => {
+    await withWriteTransaction(async (db) => {
 
-  const existing = await db.getFirstAsync<BudgetAllocationRow>(
-    `SELECT * FROM budget_allocations WHERE budget_id = ? AND category_id = ?;`,
-    [budgetId, categoryId]
-  );
+      if (limitAmount === null || limitAmount <= 0) {
+        await db.runAsync(
+          `DELETE FROM budget_allocations WHERE budget_id = ? AND category_id = ?;`,
+          [budgetId, categoryId]
+        );
+        return;
+      }
 
-  if (existing) {
-    await db.runAsync(
-      `UPDATE budget_allocations SET amount = ?, rule_type = 'limit' WHERE id = ?;`,
-      [limitAmount, existing.id]
-    );
-  } else {
-    const id = generateUUID();
-    await db.runAsync(
-      `INSERT INTO budget_allocations (id, budget_id, category_id, rule_type, amount, percentage, sort_order)
-       VALUES (?, ?, ?, 'limit', ?, NULL, 0);`,
-      [id, budgetId, categoryId, limitAmount]
-    );
-  }
+      const existing = await db.getFirstAsync<BudgetAllocationRow>(
+        `SELECT * FROM budget_allocations WHERE budget_id = ? AND category_id = ?;`,
+        [budgetId, categoryId]
+      );
+
+      if (existing) {
+        await db.runAsync(
+          `UPDATE budget_allocations SET amount = ?, rule_type = 'limit' WHERE id = ?;`,
+          [limitAmount, existing.id]
+        );
+      } else {
+        const id = generateUUID();
+        await db.runAsync(
+          `INSERT INTO budget_allocations (id, budget_id, category_id, rule_type, amount, percentage, sort_order)
+           VALUES (?, ?, ?, 'limit', ?, NULL, 0);`,
+          [id, budgetId, categoryId, limitAmount]
+        );
+      }
+    });
+  });
 }
 
 export async function getBudgetWithAllocations(
   budgetId: string
 ): Promise<BudgetWithAllocations | null> {
   const db = getDatabase();
-  const budget = await db.getFirstAsync<BudgetRow>(
-    `SELECT * FROM budgets WHERE id = ?;`,
-    [budgetId]
-  );
+  const budget = await db.getFirstAsync<BudgetRow>(`SELECT * FROM budgets WHERE id = ?;`, [
+    budgetId,
+  ]);
   if (!budget) return null;
 
   const allocations = await db.getAllAsync<
@@ -191,6 +256,14 @@ export async function getMonthlySnapshot(
   overrideCurrency?: string
 ): Promise<MonthlySnapshot> {
   const db = getDatabase();
+  const isEn = getCurrentLanguage() === 'en';
+  const labels = {
+    otherIncome: isEn ? 'Other Income' : 'Khoản thu khác',
+    incomeGroup: isEn ? 'Income' : 'Thu nhập',
+    otherExpense: isEn ? 'Other Expense' : 'Khoản chi khác',
+    expenseGroup: isEn ? 'Expense' : 'Chi tiêu',
+    uncategorized: isEn ? 'Uncategorized' : 'Chưa phân loại',
+  };
 
   const monthStr = String(month).padStart(2, '0');
   const lastDay = new Date(year, month, 0).getDate();
@@ -200,10 +273,24 @@ export async function getMonthlySnapshot(
   const budget = await getOrCreateActiveBudget(year, month, overrideCurrency || 'VND');
   const currency = overrideCurrency || budget.currency || 'VND';
 
-  const limits = await db.getAllAsync<BudgetAllocationRow>(
-    `SELECT * FROM budget_allocations WHERE budget_id = ?;`,
-    [budget.id]
-  );
+  const [limits, txRows, monthlyLimitResult] = await Promise.all([
+    db.getAllAsync<BudgetAllocationRow>(
+      `SELECT * FROM budget_allocations WHERE budget_id = ?;`,
+      [budget.id]
+    ),
+    db.getAllAsync<MonthlyTxRow>(
+      `SELECT t.id, t.type, t.amount, t.category_id, t.currency, t.status,
+              c.name as category_name, c.icon as category_icon, c.color as category_color,
+              cg.name as group_name
+       FROM transactions t
+       LEFT JOIN categories c ON c.id = t.category_id
+       LEFT JOIN category_groups cg ON cg.id = c.group_id
+       WHERE t.date >= ? AND t.date <= ?;`,
+      [periodStart, `${periodEnd}T23:59:59`]
+    ),
+    getMonthlyLimit(year, month, currency),
+  ]);
+
   const limitMap = new Map<string, number>();
   for (const l of limits) {
     if (l.amount && l.amount > 0) {
@@ -211,16 +298,50 @@ export async function getMonthlySnapshot(
     }
   }
 
-  const txRows = await db.getAllAsync<any>(
-    `SELECT t.id, t.type, t.amount, t.category_id, t.currency, t.status,
-            c.name as category_name, c.icon as category_icon, c.color as category_color,
-            cg.name as group_name
-     FROM transactions t
-     LEFT JOIN categories c ON c.id = t.category_id
-     LEFT JOIN category_groups cg ON cg.id = c.group_id
-     WHERE t.date >= ? AND t.date <= ?;`,
-    [periodStart, `${periodEnd}T23:59:59`]
+  const relevantTxRows = txRows.filter(
+    (row) => row.currency === currency && row.status === 'confirmed'
   );
+
+  const missingCategoryIds = new Set<string>();
+  const txExpenseCategoryIds = new Set<string>();
+
+  for (const row of relevantTxRows) {
+    if (row.category_id && !row.category_name) {
+      missingCategoryIds.add(row.category_id);
+    }
+    if (
+      row.type === 'expense' &&
+      row.category_id &&
+      !String(row.id).startsWith('goal-completion:')
+    ) {
+      txExpenseCategoryIds.add(row.category_id);
+    }
+  }
+
+  for (const catId of limitMap.keys()) {
+    if (!txExpenseCategoryIds.has(catId)) {
+      missingCategoryIds.add(catId);
+    }
+  }
+
+  const categoryLookup = new Map<string, CategoryLookupRow>();
+  if (missingCategoryIds.size > 0) {
+    const ids = Array.from(missingCategoryIds);
+    for (let i = 0; i < ids.length; i += CATEGORY_BATCH_SIZE) {
+      const batch = ids.slice(i, i + CATEGORY_BATCH_SIZE);
+      const placeholders = batch.map(() => '?').join(', ');
+      const fetchedCategories = await db.getAllAsync<CategoryLookupRow>(
+        `SELECT c.id, c.name, c.icon, c.color, cg.name as group_name
+         FROM categories c
+         LEFT JOIN category_groups cg ON cg.id = c.group_id
+         WHERE c.id IN (${placeholders});`,
+        batch
+      );
+      for (const cat of fetchedCategories) {
+        categoryLookup.set(cat.id, cat);
+      }
+    }
+  }
 
   let totalIncome = 0;
   let totalExpense = 0;
@@ -230,10 +351,19 @@ export async function getMonthlySnapshot(
   let uncategorizedExpenseCount = 0;
 
   const incomeMap = new Map<string, CategoryIncomeSummary>();
-  const expenseMap = new Map<string, { total: number; count: number; name: string; icon: string | null; color: string | null; group: string }>();
+  const expenseMap = new Map<
+    string,
+    {
+      total: number;
+      count: number;
+      name: string;
+      icon: string | null;
+      color: string | null;
+      group: string;
+    }
+  >();
 
-  for (const row of txRows) {
-    if (row.currency !== currency || row.status !== 'confirmed') continue;
+  for (const row of relevantTxRows) {
     const amount = Number(row.amount) || 0;
 
     let catName = row.category_name;
@@ -242,21 +372,13 @@ export async function getMonthlySnapshot(
     let grpName = row.group_name;
 
     if (row.category_id && !catName) {
-      try {
-        const cat = await db.getFirstAsync<any>(
-          `SELECT c.name, c.icon, c.color, cg.name as group_name
-           FROM categories c
-           LEFT JOIN category_groups cg ON cg.id = c.group_id
-           WHERE c.id = ?;`,
-          [row.category_id]
-        );
-        if (cat) {
-          catName = cat.name;
-          catIcon = cat.icon;
-          catColor = cat.color;
-          grpName = cat.group_name;
-        }
-      } catch {}
+      const lookedUp = categoryLookup.get(row.category_id);
+      if (lookedUp) {
+        catName = lookedUp.name;
+        catIcon = lookedUp.icon;
+        catColor = lookedUp.color;
+        grpName = lookedUp.group_name;
+      }
     }
 
     if (row.type === 'income') {
@@ -267,10 +389,10 @@ export async function getMonthlySnapshot(
       } else {
         const cur = incomeMap.get(row.category_id) || {
           categoryId: row.category_id,
-          categoryName: catName || 'Khoản thu khác',
+          categoryName: catName || labels.otherIncome,
           categoryIcon: catIcon || 'payments',
           categoryColor: catColor || '#4CAF7D',
-          groupName: grpName || 'Thu nhập',
+          groupName: grpName || labels.incomeGroup,
           totalAmount: 0,
           transactionCount: 0,
         };
@@ -299,10 +421,10 @@ export async function getMonthlySnapshot(
         const cur = expenseMap.get(row.category_id) || {
           total: 0,
           count: 0,
-          name: catName || 'Khoản chi khác',
+          name: catName || labels.otherExpense,
           icon: catIcon || 'category',
           color: catColor || '#EF5350',
-          group: grpName || 'Chi tiêu',
+          group: grpName || labels.expenseGroup,
         };
         cur.total += amount;
         cur.count += 1;
@@ -313,13 +435,7 @@ export async function getMonthlySnapshot(
 
   for (const catId of limitMap.keys()) {
     if (!expenseMap.has(catId)) {
-      const cat = await db.getFirstAsync<any>(
-        `SELECT c.*, cg.name as group_name
-         FROM categories c
-         LEFT JOIN category_groups cg ON cg.id = c.group_id
-         WHERE c.id = ?;`,
-        [catId]
-      );
+      const cat = categoryLookup.get(catId);
       if (cat) {
         expenseMap.set(catId, {
           total: 0,
@@ -327,7 +443,7 @@ export async function getMonthlySnapshot(
           name: cat.name,
           icon: cat.icon,
           color: cat.color,
-          group: cat.group_name || 'Chi tiêu',
+          group: cat.group_name || labels.expenseGroup,
         });
       }
     }
@@ -340,10 +456,10 @@ export async function getMonthlySnapshot(
   if (uncategorizedIncome > 0) {
     incomeCategories.push({
       categoryId: UNCATEGORIZED_INCOME_ID,
-      categoryName: 'Chưa phân loại',
+      categoryName: labels.uncategorized,
       categoryIcon: 'help-outline',
       categoryColor: '#78909C',
-      groupName: 'Khoản thu khác',
+      groupName: labels.otherIncome,
       totalAmount: uncategorizedIncome,
       transactionCount: uncategorizedIncomeCount,
     });
@@ -352,8 +468,8 @@ export async function getMonthlySnapshot(
   let totalSpendingLimit = 0;
   let overLimitCount = 0;
 
-  const expenseCategories: CategoryExpenseSummary[] = Array.from(expenseMap.entries())
-    .map(([catId, data]) => {
+  const expenseCategories: CategoryExpenseSummary[] = Array.from(expenseMap.entries()).map(
+    ([catId, data]) => {
       const limit = limitMap.get(catId) ?? null;
       let percentUsed: number | null = null;
       let remainingAmount: number | null = null;
@@ -380,15 +496,16 @@ export async function getMonthlySnapshot(
         percentUsed,
         isOverLimit,
       };
-    });
+    }
+  );
 
   if (uncategorizedExpense > 0) {
     expenseCategories.push({
       categoryId: UNCATEGORIZED_EXPENSE_ID,
-      categoryName: 'Chưa phân loại',
+      categoryName: labels.uncategorized,
       categoryIcon: 'help-outline',
       categoryColor: '#78909C',
-      groupName: 'Khoản chi khác',
+      groupName: labels.otherExpense,
       totalAmount: uncategorizedExpense,
       transactionCount: uncategorizedExpenseCount,
       spendingLimit: null,
@@ -399,7 +516,6 @@ export async function getMonthlySnapshot(
   }
 
   expenseCategories.sort((a, b) => {
-
     if (a.isOverLimit && !b.isOverLimit) return -1;
     if (!a.isOverLimit && b.isOverLimit) return 1;
     return b.totalAmount - a.totalAmount;
@@ -412,7 +528,7 @@ export async function getMonthlySnapshot(
     periodEnd,
     currency,
     budget,
-    monthlyLimit: (await getMonthlyLimit(year, month, currency)).limit,
+    monthlyLimit: monthlyLimitResult.limit,
     totalIncome,
     totalExpense,
     netBalance: totalIncome - totalExpense,

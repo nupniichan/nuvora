@@ -1,5 +1,3 @@
-import { useTheme } from '@/hooks/use-theme';
-import { createCategoryPickerStyles } from './category-picker.styles';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -25,6 +23,12 @@ import {
   getAllCategoryGroups,
 } from '@/features/categories/category-queries';
 import { seedStarterCategories } from '@/features/categories/starter-templates';
+import { useLocale } from '@/hooks/use-locale';
+import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { logger } from '@/shared/logger';
+import { resolveMaterialIcon } from '@/shared/material-icons';
+import { createCategoryPickerStyles } from './category-picker.styles';
 
 export interface CategoryPickerProps {
   type: EntryType;
@@ -46,8 +50,9 @@ export function CategoryPicker({
   onCategoriesLoaded,
 }: CategoryPickerProps) {
   const theme = useTheme();
-  const styles = createCategoryPickerStyles(theme);
-  const { t, i18n } = useTranslation();
+  const styles = useThemedStyles(createCategoryPickerStyles);
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const router = useRouter();
 
   const [groups, setGroups] = useState<CategoryGroupRow[]>([]);
@@ -63,6 +68,8 @@ export function CategoryPicker({
   const onSelectCategoryRef = useRef(onSelectCategory);
   const onCategoriesLoadedRef = useRef(onCategoriesLoaded);
   const selectedCategoryIdRef = useRef(selectedCategoryId);
+  const focusedRef = useRef(false);
+  const loadRequestRef = useRef(0);
 
   useEffect(() => {
     onSelectCategoryRef.current = onSelectCategory;
@@ -71,11 +78,13 @@ export function CategoryPicker({
   });
 
   const loadCategories = useCallback(async () => {
+    const request = ++loadRequestRef.current;
     try {
       const [categoryGroups, categoryList] = await Promise.all([
         getAllCategoryGroups(type),
         getAllCategories(type),
       ]);
+      if (!focusedRef.current || request !== loadRequestRef.current) return;
       setGroups(categoryGroups);
       setCategories(categoryList);
       onCategoriesLoadedRef.current?.(categoryList);
@@ -97,19 +106,25 @@ export function CategoryPicker({
           ? previousGroupId
           : 'all'
       );
-    } catch (e) {
-      console.warn('Failed to load categories', e);
+    } catch (e: unknown) {
+      logger.warn('Failed to load categories', e);
     }
   }, [type, allowClear]);
 
   useFocusEffect(
     useCallback(() => {
+      focusedRef.current = true;
       void loadCategories();
+      return () => {
+        focusedRef.current = false;
+        loadRequestRef.current += 1;
+      };
     }, [loadCategories])
   );
 
   const handleCreateCustomCat = async () => {
-    if (!customCatName.trim()) return;
+    if (creatingCustomCat || !customCatName.trim()) return;
+    const request = loadRequestRef.current;
     const targetGroupId =
       (selectedGroupFilter !== 'all' ? selectedGroupFilter : groups[0]?.id) || '';
     if (!targetGroupId) return;
@@ -124,6 +139,7 @@ export function CategoryPicker({
         color: targetGroup.color || Colors.primaryDark,
       });
       const updatedCategories = await getAllCategories(targetGroup.type);
+      if (!focusedRef.current || request !== loadRequestRef.current) return;
       setCategories(updatedCategories);
       onCategoriesLoadedRef.current?.(updatedCategories);
       const createdWithGroup = updatedCategories.find((category) => category.id === created.id);
@@ -131,8 +147,8 @@ export function CategoryPicker({
       setCustomCatName('');
       setIsAddingCustomCat(false);
       setIsCategoryExpanded(false);
-    } catch (createError: any) {
-      console.warn('Could not create custom category', createError);
+    } catch (createError: unknown) {
+      logger.warn('Could not create custom category', createError);
     } finally {
       setCreatingCustomCat(false);
     }
@@ -162,18 +178,29 @@ export function CategoryPicker({
         <Text style={styles.fieldLabel}>{label || t('transactions.category')}</Text>
         <View style={styles.catHeaderRight}>
           {allowClear && selectedCategoryId && (
-            <TouchableOpacity onPress={() => onSelectCategoryRef.current(null, undefined)}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => onSelectCategoryRef.current(null, undefined)}>
               <Text style={styles.clearCatText}>{t('common.removeSelection')}</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity onPress={() => setIsCategoryExpanded(!isCategoryExpanded)}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            hitSlop={8}
+            accessibilityState={{ expanded: isCategoryExpanded }}
+            onPress={() => setIsCategoryExpanded(!isCategoryExpanded)}
+          >
             <Text style={styles.toggleCatBtnText}>
               {isCategoryExpanded
                 ? t('transactions.collapse')
                 : t('transactions.changeCategory')}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => router.push('/(modal)/manage-categories' as any)}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => router.push('/(modal)/manage-categories')}>
             <Text style={styles.manageCategoryLink}>{t('transactions.manage')}</Text>
           </TouchableOpacity>
         </View>
@@ -183,17 +210,16 @@ export function CategoryPicker({
         <View style={styles.emptyCatBox}>
           <Text style={styles.emptyCatText}>{t('transactions.emptyCategories')}</Text>
           <TouchableOpacity
+            accessibilityRole="button"
+            hitSlop={8}
             style={styles.seedCatBtn}
             onPress={async () => {
               const db = getDatabase();
-              await seedStarterCategories(
-                db,
-                i18n.resolvedLanguage === 'en' ? 'en' : 'vi'
-              );
+              await seedStarterCategories(db, locale);
               await loadCategories();
             }}
           >
-            <MaterialIcons name="auto-awesome" size={16} color="#1A1C2E" />
+            <MaterialIcons name="auto-awesome" size={16} color={Colors.light.text} />
             <Text style={styles.seedCatBtnText}>
               {t('transactions.createStarterCategories')}
             </Text>
@@ -203,6 +229,8 @@ export function CategoryPicker({
         <View style={styles.categoryCardBody}>
           {selectedCategory ? (
             <TouchableOpacity
+              accessibilityRole="button"
+              hitSlop={8}
               style={[
                 styles.selectedCategoryTile,
                 { borderColor: Colors.primaryDark },
@@ -217,7 +245,7 @@ export function CategoryPicker({
                 ]}
               >
                 <MaterialIcons
-                  name={(selectedCategory.icon as any) || 'category'}
+                  name={resolveMaterialIcon(selectedCategory.icon, 'category')}
                   size={20}
                   color={Colors.primaryStrong}
                 />
@@ -243,10 +271,12 @@ export function CategoryPicker({
             </TouchableOpacity>
           ) : (
             <TouchableOpacity
+              accessibilityRole="button"
+              hitSlop={8}
               style={styles.noCatTile}
               onPress={() => setIsCategoryExpanded(true)}
             >
-              <MaterialIcons name="add-circle-outline" size={20} color={Colors.light.textSecondary} />
+              <MaterialIcons name="add-circle-outline" size={20} color={theme.textSecondary} />
               <Text style={styles.noCatText}>{t('transactions.chooseCategory')}</Text>
             </TouchableOpacity>
           )}
@@ -255,17 +285,22 @@ export function CategoryPicker({
             <View style={styles.expandedCatPanel}>
               {categories.length > 6 && (
                 <View style={styles.catSearchBox}>
-                  <MaterialIcons name="search" size={16} color={Colors.light.textSecondary} />
+                  <MaterialIcons name="search" size={16} color={theme.textSecondary} />
                   <TextInput
                     style={styles.catSearchInput}
                     placeholder={t('transactions.searchCategory')}
-                    placeholderTextColor={Colors.light.textSecondary}
+                    placeholderTextColor={theme.textSecondary}
                     value={searchCatQuery}
                     onChangeText={setSearchCatQuery}
                   />
                   {searchCatQuery ? (
-                    <TouchableOpacity onPress={() => setSearchCatQuery('')}>
-                      <MaterialIcons name="close" size={16} color={Colors.light.textSecondary} />
+                    <TouchableOpacity
+                      hitSlop={8}
+                      onPress={() => setSearchCatQuery('')}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('datePicker.clear')}
+                    >
+                      <MaterialIcons name="close" size={16} color={theme.textSecondary} />
                     </TouchableOpacity>
                   ) : null}
                 </View>
@@ -278,16 +313,19 @@ export function CategoryPicker({
                   contentContainerStyle={styles.groupPillsRow}
                 >
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    hitSlop={8}
                     style={[
                       styles.groupPill,
                       selectedGroupFilter === 'all' && styles.activeGroupPill,
                     ]}
                     onPress={() => setSelectedGroupFilter('all')}
+                    accessibilityState={{ selected: selectedGroupFilter === 'all' }}
                   >
                     <MaterialIcons
                       name="apps"
                       size={14}
-                      color={selectedGroupFilter === 'all' ? '#1A1C2E' : Colors.light.textSecondary}
+                      color={selectedGroupFilter === 'all' ? Colors.light.text : theme.textSecondary}
                     />
                     <Text
                       style={[
@@ -300,18 +338,25 @@ export function CategoryPicker({
                   </TouchableOpacity>
 
                   {groups.map((group) => {
-                    const count = categories.filter((category) => category.group_id === group.id).length;
+                    const count = categories.filter(
+                      (category) => category.group_id === group.id
+                    ).length;
                     const isSelected = selectedGroupFilter === group.id;
                     return (
                       <TouchableOpacity
+                        accessibilityRole="button"
+                        hitSlop={8}
                         key={group.id}
                         style={[styles.groupPill, isSelected && styles.activeGroupPill]}
                         onPress={() => setSelectedGroupFilter(group.id)}
+                        accessibilityState={{ selected: isSelected }}
                       >
                         <MaterialIcons
-                          name={(group.icon as any) || 'folder'}
+                          name={resolveMaterialIcon(group.icon, 'folder')}
                           size={14}
-                          color={isSelected ? '#1A1C2E' : group.color || Colors.light.textSecondary}
+                          color={
+                            isSelected ? Colors.light.text : group.color || theme.textSecondary
+                          }
                         />
                         <Text
                           style={[
@@ -338,20 +383,27 @@ export function CategoryPicker({
                             : groups.find((group) => group.id === selectedGroupFilter)?.name || '',
                       })}
                     </Text>
-                    <TouchableOpacity onPress={() => setIsAddingCustomCat(false)}>
-                      <MaterialIcons name="close" size={18} color={Colors.light.textSecondary} />
+                    <TouchableOpacity
+                      hitSlop={8}
+                      onPress={() => setIsAddingCustomCat(false)}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('common.close')}
+                    >
+                      <MaterialIcons name="close" size={18} color={theme.textSecondary} />
                     </TouchableOpacity>
                   </View>
                   <View style={styles.quickAddCatInputRow}>
                     <TextInput
                       style={styles.quickAddCatInput}
                       placeholder={t('transactions.childPlaceholder')}
-                      placeholderTextColor={Colors.light.textSecondary}
+                      placeholderTextColor={theme.textSecondary}
                       value={customCatName}
                       onChangeText={setCustomCatName}
                       autoFocus
                     />
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      hitSlop={8}
                       style={styles.quickAddCatSubmitBtn}
                       disabled={creatingCustomCat || !customCatName.trim()}
                       onPress={handleCreateCustomCat}
@@ -375,7 +427,10 @@ export function CategoryPicker({
                     const catColor = category.color || Colors.primaryDark;
                     return (
                       <TouchableOpacity
+                        accessibilityRole="button"
+                        hitSlop={8}
                         key={category.id}
+                        accessibilityState={{ selected: isSelected }}
                         style={[
                           styles.categoryGridItem,
                           isSelected && {
@@ -389,7 +444,7 @@ export function CategoryPicker({
                         }}
                       >
                         <MaterialIcons
-                          name={(category.icon as any) || 'category'}
+                          name={resolveMaterialIcon(category.icon, 'category')}
                           size={16}
                           color={isSelected ? Colors.primaryStrong : catColor}
                         />
@@ -407,6 +462,8 @@ export function CategoryPicker({
                   })}
 
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    hitSlop={8}
                     style={styles.addCustomCatBtn}
                     onPress={() => setIsAddingCustomCat(true)}
                   >

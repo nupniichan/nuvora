@@ -1,8 +1,10 @@
+import '@/global.css';
+
 import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { I18nextProvider } from 'react-i18next';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AnimatedSplashScreen } from '@/components/splash/animated-splash-screen';
 import { SplashProvider, useSplash } from '@/components/splash/splash-context';
@@ -21,13 +23,13 @@ function RootContent() {
   const [showSplashAnimation, setShowSplashAnimation] = useState(true);
   const { markSplashFinished } = useSplash();
 
-  const handleAnimationComplete = () => {
+  const handleAnimationComplete = useCallback(() => {
     markSplashFinished();
     setShowSplashAnimation(false);
-  };
+  }, [markSplashFinished]);
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={styles.root}>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="(auth)" />
@@ -74,3 +76,9 @@ export default function RootLayout() {
     </I18nextProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+});

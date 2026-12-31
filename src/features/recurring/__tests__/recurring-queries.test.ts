@@ -19,6 +19,15 @@ jest.mock('@/shared/uuid', () => {
 
 beforeEach(async () => { await closeDatabase(); });
 
+it.each([0, -1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1])('rejects invalid recurring money (%s)', async (amount) => {
+  const account = await getDefaultAccount();
+  await expect(createRecurringRule({
+    name: 'Invalid', type: 'income', amount, currency: account.currency,
+    accountId: account.id, frequency: 'daily', startDate: '2026-09-08',
+  })).rejects.toThrow('INVALID_AMOUNT');
+  expect(await getAllRecurringRules()).toHaveLength(0);
+});
+
 it('ignores legacy transfer rules while continuing normal recurring entries', async () => {
   const account = await getDefaultAccount();
   const db = getDatabase();

@@ -1,7 +1,11 @@
-import { Colors } from '@/constants/theme';
 import { MaterialIcons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
-import { DatePickerStyles } from './date-picker.styles';
+
+import { Colors } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { createDatePickerStyles } from './date-picker.styles';
 
 export interface TimePickerWheelProps {
   selectedHour: number;
@@ -11,9 +15,6 @@ export interface TimePickerWheelProps {
   hourDecProps: { onPressIn: () => void; onPressOut: () => void; onPress: () => void };
   minIncProps: { onPressIn: () => void; onPressOut: () => void; onPress: () => void };
   minDecProps: { onPressIn: () => void; onPressOut: () => void; onPress: () => void };
-  styles: DatePickerStyles;
-  theme: typeof Colors.light;
-  t: (key: string, options?: { defaultValue: string }) => string;
 }
 
 export function TimePickerWheel({
@@ -24,29 +25,26 @@ export function TimePickerWheel({
   hourDecProps,
   minIncProps,
   minDecProps,
-  styles,
-  theme,
-  t,
 }: TimePickerWheelProps) {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const styles = useThemedStyles(createDatePickerStyles);
+
   return (
     <View style={styles.timeSection}>
       <View style={styles.timeLeftCol}>
         <View style={styles.timeLabelRow}>
           <MaterialIcons name="access-time" size={16} color={theme.textSecondary} />
-          <Text style={styles.timeLabel}>
-            {t('datePicker.time', { defaultValue: 'Thời gian' })}
-          </Text>
+          <Text style={styles.timeLabel}>{t('datePicker.time')}</Text>
         </View>
         <TouchableOpacity
           style={styles.timeNowBtn}
           onPress={onSetTimeToNow}
           accessibilityRole="button"
-          accessibilityLabel={t('datePicker.now', { defaultValue: 'Hiện tại' })}
+          accessibilityLabel={t('datePicker.now')}
         >
           <MaterialIcons name="schedule" size={12} color={Colors.primaryDark} />
-          <Text style={styles.timeNowText}>
-            {t('datePicker.now', { defaultValue: 'Hiện tại' })}
-          </Text>
+          <Text style={styles.timeNowText}>{t('datePicker.now')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -57,7 +55,7 @@ export function TimePickerWheel({
             style={styles.timeStepBtn}
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             accessibilityRole="button"
-            accessibilityLabel={t('datePicker.decrementHour', { defaultValue: 'Giảm giờ' })}
+            accessibilityLabel={t('datePicker.decrementHour')}
             {...hourDecProps}
           >
             <MaterialIcons name="remove" size={16} color={theme.text} />
@@ -69,7 +67,7 @@ export function TimePickerWheel({
             style={styles.timeStepBtn}
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             accessibilityRole="button"
-            accessibilityLabel={t('datePicker.incrementHour', { defaultValue: 'Tăng giờ' })}
+            accessibilityLabel={t('datePicker.incrementHour')}
             {...hourIncProps}
           >
             <MaterialIcons name="add" size={16} color={theme.text} />
@@ -84,7 +82,7 @@ export function TimePickerWheel({
             style={styles.timeStepBtn}
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             accessibilityRole="button"
-            accessibilityLabel={t('datePicker.decrementMinute', { defaultValue: 'Giảm phút' })}
+            accessibilityLabel={t('datePicker.decrementMinute')}
             {...minDecProps}
           >
             <MaterialIcons name="remove" size={16} color={theme.text} />
@@ -96,7 +94,7 @@ export function TimePickerWheel({
             style={styles.timeStepBtn}
             hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
             accessibilityRole="button"
-            accessibilityLabel={t('datePicker.incrementMinute', { defaultValue: 'Tăng phút' })}
+            accessibilityLabel={t('datePicker.incrementMinute')}
             {...minIncProps}
           >
             <MaterialIcons name="add" size={16} color={theme.text} />

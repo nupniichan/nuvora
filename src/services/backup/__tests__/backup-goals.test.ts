@@ -2,7 +2,12 @@ import { closeDatabase, getDatabase } from '@/database/database.web';
 import { getDefaultAccount } from '@/features/accounts/account-queries';
 import { createTransaction } from '@/features/transactions/transaction-queries';
 import { completeGoal, createGoal, getGoalById, getGoalFunds } from '@/features/goals/financial-goals';
-import { createEncryptedBackup, restoreFromEncryptedBackup } from '../backup-service';
+import { BACKUP_SETTING_KEYS } from '../backup-reminder';
+import {
+  BackupError,
+  createEncryptedBackup,
+  restoreFromEncryptedBackup,
+} from '../backup-service';
 import { getMonthlyLimit, saveMonthlyLimit } from '@/features/budgets/monthly-limits';
 
 jest.mock('@/database/database', () => jest.requireActual('@/database/database.web'));
@@ -58,4 +63,73 @@ it('clears current goals when restoring an older backup that has no goal tables'
   await restoreFromEncryptedBackup(JSON.stringify(envelope), 'test');
   expect(await getGoalById(goal.id)).toBeNull();
   expect(await getDatabase().getAllAsync('SELECT * FROM goal_contributions;')).toHaveLength(0);
+});
+
+it('preserves budgets.total_budget and category_groups.is_archived across backup and restore', async () => {
+  const db = getDatabase();
+  await db.runAsync(
+    `INSERT INTO budgets (id, name, period_type, start_date, currency, total_budget, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['b_with_total', 'Monthly Budget', 'monthly', '2026-09-01', 'VND', 15000000, 1, '2026-09-01', '2026-09-01']
+  );
+  await db.runAsync(
+    `INSERT INTO budgets (id, name, period_type, start_date, currency, total_budget, is_active, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['b_null_total', 'Open Budget', 'monthly', '2026-09-01', 'VND', null, 0, '2026-09-01', '2026-09-01']
+  );
+  await db.runAsync(
+    `INSERT INTO category_groups (id, name, icon, color, sort_order, type, is_system, is_archived, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['cg_archived', 'Old Group', 'folder', '#999999', 1, 'expense', 0, 1, '2026-09-01']
+  );
+
+  const backup = await createEncryptedBackup('test');
+  await closeDatabase();
+  await restoreFromEncryptedBackup(backup, 'test');
+
+  const restoredDb = getDatabase();
+  const budgets = await restoredDb.getAllAsync('SELECT * FROM budgets;');
+  expect(budgets).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: 'b_with_total', total_budget: 15000000 }),
+      expect.objectContaining({ id: 'b_null_total', total_budget: null }),
+    ])
+  );
+
+  const groups = await restoredDb.getAllAsync('SELECT * FROM category_groups;');
+  expect(groups).toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: 'cg_archived', is_archived: 1 })])
+  );
+});
+
+it('restores legacy schemaVersion 1 category_groups without is_archived as 0', async () => {
+  const db = getDatabase();
+  await db.runAsync(
+    `INSERT INTO category_groups (id, name, icon, color, sort_order, type, is_system, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?);`,
+    ['cg_legacy', 'Legacy Group', 'folder', '#888888', 1, 'expense', 0, '2026-09-01']
+  );
+
+  const envelope = JSON.parse(await createEncryptedBackup('test'));
+  envelope.schemaVersion = 1;
+  const payload = JSON.parse(envelope.ciphertextHex);
+  delete payload.category_groups[0].is_archived;
+  envelope.ciphertextHex = JSON.stringify(payload);
+
+  await closeDatabase();
+  await restoreFromEncryptedBackup(JSON.stringify(envelope), 'test');
+
+  const groups = await getDatabase().getAllAsync('SELECT * FROM category_groups;');
+  expect(groups).toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: 'cg_legacy', is_archived: 0 })])
+  );
+});
+
+it('does not record backup completion in app_settings when password is empty', async () => {
+  await expect(createEncryptedBackup('')).rejects.toBeInstanceOf(BackupError);
+  const rows = await getDatabase().getAllAsync(
+    'SELECT * FROM app_settings WHERE key = ?;',
+    [BACKUP_SETTING_KEYS.LAST_DATE]
+  );
+  expect(rows).toHaveLength(0);
 });

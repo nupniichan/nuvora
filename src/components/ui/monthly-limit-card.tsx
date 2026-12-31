@@ -5,16 +5,16 @@ import { Text, TouchableOpacity, View } from 'react-native';
 
 import { Colors } from '@/constants/theme';
 import { MonthlySnapshot } from '@/features/budgets/budget-queries';
-import { useTheme } from '@/hooks/use-theme';
+import { useLocale } from '@/hooks/use-locale';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
 import { formatMoney } from '@/shared/money';
 import { Card } from './card';
 import { createMonthlyLimitCardStyles } from './monthly-limit-card.styles';
 
 export function MonthlyLimitCard({ snapshot }: { snapshot: MonthlySnapshot }) {
-  const theme = useTheme();
-  const styles = createMonthlyLimitCardStyles(theme);
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage === 'en' ? 'en-US' : 'vi-VN';
+  const styles = useThemedStyles(createMonthlyLimitCardStyles);
+  const { t } = useTranslation();
+  const { localeTag } = useLocale();
   const router = useRouter();
   const { monthlyLimit: limit, totalExpense: spent, currency, year, month } = snapshot;
   const over = limit !== null && spent > limit;
@@ -35,11 +35,15 @@ export function MonthlyLimitCard({ snapshot }: { snapshot: MonthlySnapshot }) {
       ) : (
         <>
           <Text style={[styles.amount, over && styles.detailOver]}>
-            {formatMoney(spent, currency, locale)} / {formatMoney(limit, currency, locale)}
+            {formatMoney(spent, currency, localeTag)} / {formatMoney(limit, currency, localeTag)}
           </Text>
           <View
             accessibilityRole="progressbar"
-            accessibilityValue={{ min: 0, max: 100, now: Math.min(100, Math.round((spent / limit) * 100)) }}
+            accessibilityValue={{
+              min: 0,
+              max: 100,
+              now: Math.min(100, Math.round((spent / limit) * 100)),
+            }}
             style={styles.track}
           >
             <View
@@ -51,7 +55,7 @@ export function MonthlyLimitCard({ snapshot }: { snapshot: MonthlySnapshot }) {
           </View>
           <Text style={[styles.detail, over && styles.detailOver]}>
             {t(over ? 'monthlyLimit.over' : 'monthlyLimit.remaining', {
-              amount: formatMoney(Math.abs(limit - spent), currency, locale),
+              amount: formatMoney(Math.abs(limit - spent), currency, localeTag),
             })}
           </Text>
         </>

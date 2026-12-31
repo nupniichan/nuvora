@@ -1,13 +1,15 @@
 import React from 'react';
-import { useAutoLock } from '../use-auto-lock';
+import { AUTO_LOCK_GRACE_MS, useAutoLock } from '../use-auto-lock';
 
-let appStateChangeHandlers: ((state: string) => void)[] = [];
+type AppStateChangeHandler = (state: string) => Promise<void> | void;
+
+let appStateChangeHandlers: AppStateChangeHandler[] = [];
 
 jest.mock('react-native', () => ({
   Platform: { OS: 'web' },
   AppState: {
     currentState: 'active',
-    addEventListener: jest.fn((event: string, handler: (state: string) => void) => {
+    addEventListener: jest.fn((event: string, handler: AppStateChangeHandler) => {
       if (event === 'change') {
         appStateChangeHandlers.push(handler);
       }
@@ -56,18 +58,18 @@ function RenderComponent() {
 
 function renderHook() {
   const effectCleanups: (() => void)[] = [];
-  const refMap = new Map<number, any>();
+  const refMap = new Map<number, { current: unknown }>();
   let refIndex = 0;
 
-  jest.spyOn(React, 'useRef').mockImplementation((initialValue: any) => {
+  jest.spyOn(React, 'useRef').mockImplementation((initialValue?: unknown) => {
     const idx = refIndex++;
     if (!refMap.has(idx)) {
       refMap.set(idx, { current: initialValue });
     }
-    return refMap.get(idx);
+    return refMap.get(idx) as React.RefObject<unknown>;
   });
 
-  jest.spyOn(React, 'useEffect').mockImplementation((effect: any) => {
+  jest.spyOn(React, 'useEffect').mockImplementation((effect: React.EffectCallback) => {
     const cleanup = effect();
     if (typeof cleanup === 'function') {
       effectCleanups.push(cleanup);
@@ -91,6 +93,7 @@ describe('useAutoLock hook', () => {
   let hookHarness: { rerender: () => void; cleanup: () => void };
 
   beforeEach(() => {
+    jest.restoreAllMocks();
     jest.clearAllMocks();
     appStateChangeHandlers = [];
     mockSegments = ['(main)'];
@@ -101,6 +104,11 @@ describe('useAutoLock hook', () => {
 
   afterEach(() => {
     if (hookHarness) hookHarness.cleanup();
+    jest.restoreAllMocks();
+  });
+
+  test('exports a 5-minute auto-lock grace window', () => {
+    expect(AUTO_LOCK_GRACE_MS).toBe(5 * 60 * 1000);
   });
 
   test('does not lock app or redirect when entering background from unlocked state', async () => {
@@ -152,5 +160,83 @@ describe('useAutoLock hook', () => {
     await appStateChangeHandlers[0]('active');
 
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  test('brief background (< 5 min) stays unlocked and does not redirect', async () => {
+    let fakeNow = 1_700_000_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    mockIsUnlocked = true;
+    mockSegments = ['(main)'];
+    hookHarness.rerender();
+
+    await appStateChangeHandlers[0]('background');
+    fakeNow += AUTO_LOCK_GRACE_MS - 1_000;
+    await appStateChangeHandlers[0]('active');
+
+    expect(mockLockApp).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  test('background >= 5 min locks the app and redirects to lock screen', async () => {
+    let fakeNow = 1_700_000_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    mockIsUnlocked = true;
+    mockSegments = ['(main)'];
+    hookHarness.rerender();
+
+    await appStateChangeHandlers[0]('background');
+    fakeNow += AUTO_LOCK_GRACE_MS;
+    await appStateChangeHandlers[0]('active');
+
+    expect(mockLockApp).toHaveBeenCalledTimes(1);
+    expect(mockDismissAll).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith('/(auth)/lock');
+  });
+
+  test('background -> inactive -> active transition >= 5 min locks and redirects', async () => {
+    let fakeNow = 1_700_000_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    mockIsUnlocked = true;
+    mockSegments = ['(main)'];
+    hookHarness.rerender();
+
+    await appStateChangeHandlers[0]('background');
+    fakeNow += AUTO_LOCK_GRACE_MS + 10_000;
+    await appStateChangeHandlers[0]('inactive');
+    await appStateChangeHandlers[0]('active');
+
+    expect(mockLockApp).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith('/(auth)/lock');
+  });
+
+  test('an expired active session locks even if initialization metadata is unavailable', async () => {
+    let fakeNow = 1_700_000_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    mockEnvelopeInitialized = false;
+    mockIsUnlocked = true;
+    mockSegments = ['(main)'];
+    hookHarness.rerender();
+
+    await appStateChangeHandlers[0]('background');
+    fakeNow += AUTO_LOCK_GRACE_MS + 60_000;
+    await appStateChangeHandlers[0]('active');
+
+    expect(mockLockApp).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  test('expiration invalidates pending authentication even before the session becomes unlocked', async () => {
+    let now = 1_700_000_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    mockIsUnlocked = false;
+    await appStateChangeHandlers[0]('background');
+    now += AUTO_LOCK_GRACE_MS;
+    await appStateChangeHandlers[0]('active');
+    expect(mockLockApp).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith('/(auth)/lock');
   });
 });

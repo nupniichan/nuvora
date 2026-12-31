@@ -42,6 +42,37 @@ export function formatMoney(minorAmount: number, currencyCode: string, locale?: 
   }
 }
 
+export function formatCompactMoney(
+  minorAmount: number,
+  currencyCode: string,
+  locale?: string
+): string {
+  const safeMinor = typeof minorAmount === 'number' && Number.isFinite(minorAmount) ? minorAmount : 0;
+  const meta = getCurrencyMetadata(currencyCode);
+  const major = toMajorUnits(safeMinor, currencyCode);
+  const activeLocale = locale ?? (meta.code === 'VND' ? 'vi-VN' : 'en-US');
+
+  try {
+    return new Intl.NumberFormat(activeLocale, {
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    }).format(major);
+  } catch {
+    const sign = major < 0 ? '-' : '';
+    const abs = Math.abs(major);
+    if (abs >= 1_000_000_000) {
+      return `${sign}${Number((abs / 1_000_000_000).toFixed(1))}B`;
+    }
+    if (abs >= 1_000_000) {
+      return `${sign}${Number((abs / 1_000_000).toFixed(1))}M`;
+    }
+    if (abs >= 1_000) {
+      return `${sign}${Number((abs / 1_000).toFixed(1))}K`;
+    }
+    return `${sign}${Number(abs.toFixed(1))}`;
+  }
+}
+
 export function formatMinorForInput(minorAmount: number, currencyCode: string, locale?: string): string {
   if (typeof minorAmount !== 'number' || isNaN(minorAmount) || minorAmount <= 0) return '';
   const meta = getCurrencyMetadata(currencyCode);

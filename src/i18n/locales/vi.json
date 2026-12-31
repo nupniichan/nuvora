@@ -35,7 +35,9 @@
     "all": "Tất cả",
     "removeSelection": "Bỏ chọn",
     "searchIcons": "Tìm icon...",
-    "success": "Thành công"
+    "success": "Thành công",
+    "chooseColor": "Chọn màu {{color}}",
+    "chooseIcon": "Chọn biểu tượng {{icon}}"
   },
   "onboarding": {
     "welcomeTitle": "Chào mừng đến với Nuvora",
@@ -66,7 +68,8 @@
     "templateMinimal": "Tối giản",
     "templateEmpty": "Tự tạo từ đầu",
     "templatePersonalDescription": "Bao gồm các danh mục thu và chi phổ biến như ăn uống, tiền nhà và hóa đơn.",
-    "templateEmptyDescription": "Bắt đầu và tự tạo danh mục của riêng bạn."
+    "templateEmptyDescription": "Bắt đầu và tự tạo danh mục của riêng bạn.",
+    "unlockCooldown": "Thử sai quá nhiều lần. Vui lòng thử lại sau {{seconds}} giây."
   },
   "categories": {
     "title": "Quản lý danh mục",
@@ -518,7 +521,18 @@
     "autoSavePromptDesc": "Bạn có muốn cho phép Nuvora tự động sử dụng thư mục \"{{folder}}\" để lưu các bản sao lưu định kỳ không?",
     "allowAutoSave": "Cho phép tự động lưu",
     "dontAllowAutoSave": "Không, tôi sẽ tự lưu",
-    "savedToFolderSuccess": "Đã lưu bản sao lưu thành công vào thư mục \"{{folder}}\"!"
+    "savedToFolderSuccess": "Đã lưu bản sao lưu thành công vào thư mục \"{{folder}}\"!",
+    "errors": {
+      "passwordRequired": "Vui lòng nhập mật khẩu sao lưu.",
+      "restorePasswordRequired": "Vui lòng nhập mật khẩu đã dùng để mã hóa bản sao lưu.",
+      "invalidFormat": "Bản sao lưu không phải JSON hợp lệ hoặc sai định dạng.",
+      "unsupportedVersion": "Phiên bản sao lưu này chưa được hỗ trợ. Hãy cập nhật Nuvora và thử lại.",
+      "invalidAuthData": "Thông tin mã hóa của bản sao lưu không hợp lệ.",
+      "invalidKdfParams": "Thông số dẫn xuất khóa của bản sao lưu không hợp lệ hoặc không được hỗ trợ.",
+      "unsupportedKdf": "Bản sao lưu này dùng Argon2id. Hãy khôi phục trong ứng dụng Android hoặc iOS.",
+      "decryptFailed": "Không thể giải mã bản sao lưu. Hãy kiểm tra mật khẩu và tệp.",
+      "corruptedPayload": "Dữ liệu sao lưu bị thiếu hoặc không hợp lệ. Chưa khôi phục dữ liệu."
+    }
   },
   "currencySwitch": {
     "description": "Quy đổi số dư, giao dịch, khoản định kỳ, ngân sách và mục tiêu đã lưu sang VND hoặc USD. Các khoản nhập mới sẽ dùng tiền tệ mới.",
@@ -575,7 +589,10 @@
     "systemTimezoneHint": "Sử dụng múi giờ thiết bị ({{gmt}})",
     "localFirstTagline": "Tài chính cá nhân, ưu tiên riêng tư",
     "privacyDescription": "Dữ liệu tài chính được lưu trữ trực tiếp trên thiết bị của bạn.",
-    "financeManagement": "Quản lý tài chính"
+    "financeManagement": "Quản lý tài chính",
+    "noMatchingTimezone": "Không tìm thấy múi giờ phù hợp",
+    "webLocalStorage": "Lưu trữ trình duyệt AES-256-GCM (xem thử)",
+    "webPreviewNotice": "Bản Web dùng để xem thử, sử dụng PBKDF2 và lưu trữ trình duyệt, không có kho khóa phần cứng. Bản sao lưu Argon2id từ Android hoặc iOS cần được khôi phục trong ứng dụng di động."
   },
   "splash": {
     "tagline": "Your money, your data, your privacy"
@@ -655,7 +672,9 @@
       "thu": "T5",
       "fri": "T6",
       "sat": "T7"
-    }
+    },
+    "previousMonth": "Tháng trước",
+    "nextMonth": "Tháng sau"
   },
   "funds": {
     "title": "Quản lý Quỹ",
@@ -715,8 +734,13 @@
       "insufficientFund": "Số dư quỹ không đủ.",
       "insufficientWallet": "Số dư ví không đủ.",
       "invalidTransfer": "Không thể chuyển tiền cho chính quỹ đó.",
-      "deleteError": "Không thể xóa quỹ. Vui lòng thử lại."
-    }
+      "deleteError": "Không thể xóa quỹ. Vui lòng thử lại.",
+      "currencyMismatch": "Nguồn và đích phải sử dụng cùng một loại tiền tệ.",
+      "invalidAmount": "Vui lòng nhập số tiền dương trong giới hạn và độ chính xác tiền tệ được hỗ trợ."
+    },
+    "moveUp": "Di chuyển quỹ lên",
+    "moveDown": "Di chuyển quỹ xuống",
+    "historyError": "Không thể tải lịch sử quỹ. Đóng và mở lại để thử lại."
   },
   "categoryDetail": {
     "uncategorized": "Chưa phân loại",

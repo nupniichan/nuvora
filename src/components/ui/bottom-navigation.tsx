@@ -59,6 +59,7 @@ export function BottomNavigation() {
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
             accessibilityLabel={t(tab.label)}
+            hitSlop={6}
             onPress={() => {
               if (segments[0] === '(modal)') {
                 router.dismissTo(tab.href);
@@ -80,6 +81,7 @@ export function BottomNavigation() {
         accessibilityRole="button"
         accessibilityLabel={t('transactions.addTransaction')}
         activeOpacity={0.85}
+        hitSlop={6}
         style={[styles.fab, { borderColor: theme.surface, bottom: bottomInset + 20 }]}
         onPress={() => router.navigate('/(modal)/add-transaction')}
       >

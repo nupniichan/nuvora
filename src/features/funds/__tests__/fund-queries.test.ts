@@ -1,5 +1,7 @@
-import { closeDatabase } from '@/database/database.web';
+import { closeDatabase, getDatabase } from '@/database/database.web';
 import { getDefaultAccount } from '@/features/accounts/account-queries';
+import { createTransaction } from '@/features/transactions/transaction-queries';
+import { setCurrentLanguage } from '@/i18n/language-state';
 import {
   createFund,
   deleteFund,
@@ -14,9 +16,6 @@ import {
   updateFund,
   withdrawFromFund,
 } from '../fund-queries';
-import {
-  createTransaction,
-} from '@/features/transactions/transaction-queries';
 
 jest.mock('@/database/database', () => jest.requireActual('@/database/database.web'));
 jest.mock('@/shared/uuid', () => {
@@ -25,10 +24,82 @@ jest.mock('@/shared/uuid', () => {
 });
 
 beforeEach(async () => {
+  setCurrentLanguage('vi');
   await closeDatabase();
 });
 
+afterEach(() => {
+  setCurrentLanguage('vi');
+});
+
 describe('Fund Queries & Transactions', () => {
+  it('serializes creation order and preserves concurrent edits to different fields', async () => {
+    const [first, second] = await Promise.all([
+      createFund({ name: 'First' }), createFund({ name: 'Second' }),
+    ]);
+    expect([first.sort_order, second.sort_order]).toEqual([1, 2]);
+    await Promise.all([
+      updateFund(first.id, { name: 'Renamed' }),
+      updateFund(first.id, { description: 'New description' }),
+    ]);
+    expect(await getFundById(first.id)).toMatchObject({ name: 'Renamed', description: 'New description' });
+  });
+
+  it.each([0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects fractional or unsafe fund money (%s)', async (amount) => {
+      const first = await createFund({ name: 'First' });
+      const second = await createFund({ name: 'Second' });
+      await expect(depositToFund({ fundId: first.id, amount })).rejects.toThrow('INVALID_AMOUNT');
+      await expect(withdrawFromFund({ fundId: first.id, amount })).rejects.toThrow('INVALID_AMOUNT');
+      await expect(transferBetweenFunds({ fromFundId: first.id, toFundId: second.id, amount }))
+        .rejects.toThrow('INVALID_AMOUNT');
+      await expect(createFund({ name: 'Invalid', targetAmount: amount })).rejects.toThrow('INVALID_AMOUNT');
+      await expect(updateFund(first.id, { targetAmount: amount })).rejects.toThrow('INVALID_AMOUNT');
+    }
+  );
+
+  it('rejects cross-currency deposits, withdrawals, transfers and deletion resolutions atomically', async () => {
+    const wallet = await getDefaultAccount();
+    const local = await createFund({ name: 'Local', currency: 'VND' });
+    const foreign = await createFund({ name: 'Foreign', currency: 'USD' });
+    const db = getDatabase();
+    await db.runAsync('UPDATE accounts SET balance = ? WHERE id = ?;', [1000, wallet.id]);
+    await db.runAsync('UPDATE funds SET balance = ? WHERE id = ?;', [500, foreign.id]);
+    await expect(depositToFund({ fundId: foreign.id, amount: 100 })).rejects.toThrow('CURRENCY_MISMATCH');
+    await expect(withdrawFromFund({ fundId: foreign.id, amount: 100 })).rejects.toThrow('CURRENCY_MISMATCH');
+    await expect(transferBetweenFunds({ fromFundId: foreign.id, toFundId: local.id, amount: 100 }))
+      .rejects.toThrow('CURRENCY_MISMATCH');
+    await expect(deleteFund(foreign.id, { action: 'refund_to_wallet' })).rejects.toThrow('CURRENCY_MISMATCH');
+    await expect(deleteFund(foreign.id, { action: 'transfer_to_fund', targetFundId: local.id }))
+      .rejects.toThrow('CURRENCY_MISMATCH');
+    expect(await getFundById(foreign.id)).toMatchObject({ balance: 500, is_deleted: 0 });
+    expect((await getDefaultAccount()).balance).toBe(1000);
+    expect(await getFundTransactions(foreign.id)).toHaveLength(0);
+    expect(await getAssetSummary()).toMatchObject({ currency: 'VND', fundsBalance: 0, totalAssets: 1000 });
+  });
+
+  it('rejects a deposit that would overflow integer fund balances', async () => {
+    const wallet = await getDefaultAccount();
+    const fund = await createFund({ name: 'Large' });
+    const db = getDatabase();
+    await db.runAsync('UPDATE accounts SET balance = ? WHERE id = ?;', [1000, wallet.id]);
+    await db.runAsync('UPDATE funds SET balance = ? WHERE id = ?;', [Number.MAX_SAFE_INTEGER, fund.id]);
+    await expect(depositToFund({ fundId: fund.id, amount: 1 })).rejects.toThrow('INVALID_AMOUNT');
+    expect((await getDefaultAccount()).balance).toBe(1000);
+    expect((await getFundById(fund.id))?.balance).toBe(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('allows a fund withdrawal to reduce an overdrawn wallet balance', async () => {
+    const wallet = await getDefaultAccount();
+    const fund = await createFund({ name: 'Emergency' });
+    const db = getDatabase();
+    await db.runAsync('UPDATE accounts SET balance = ? WHERE id = ?;', [-1000, wallet.id]);
+    await db.runAsync('UPDATE funds SET balance = ? WHERE id = ?;', [500, fund.id]);
+    await withdrawFromFund({ fundId: fund.id, amount: 100 });
+    expect((await getDefaultAccount()).balance).toBe(-900);
+    expect((await getFundById(fund.id))?.balance).toBe(400);
+  });
+
   it('creates funds with default sort_order and retrieves them', async () => {
     const fund1 = await createFund({
       name: 'Quỹ khẩn cấp',
@@ -79,9 +150,24 @@ describe('Fund Queries & Transactions', () => {
     expect(reordered[1].id).toBe(f1.id);
   });
 
+  it('rejects non-positive amounts with INVALID_AMOUNT error code', async () => {
+    const fundA = await createFund({ name: 'Fund A' });
+    const fundB = await createFund({ name: 'Fund B' });
+
+    await expect(depositToFund({ fundId: fundA.id, amount: 0 })).rejects.toThrow('INVALID_AMOUNT');
+    await expect(depositToFund({ fundId: fundA.id, amount: -100 })).rejects.toThrow('INVALID_AMOUNT');
+    await expect(withdrawFromFund({ fundId: fundA.id, amount: 0 })).rejects.toThrow('INVALID_AMOUNT');
+    await expect(withdrawFromFund({ fundId: fundA.id, amount: -50 })).rejects.toThrow('INVALID_AMOUNT');
+    await expect(
+      transferBetweenFunds({ fromFundId: fundA.id, toFundId: fundB.id, amount: 0 })
+    ).rejects.toThrow('INVALID_AMOUNT');
+    await expect(
+      transferBetweenFunds({ fromFundId: fundA.id, toFundId: fundB.id, amount: -10 })
+    ).rejects.toThrow('INVALID_AMOUNT');
+  });
+
   it('deposits from wallet to fund and respects wallet balance', async () => {
     const wallet = await getDefaultAccount();
-    // Seed wallet with income
     await createTransaction({
       type: 'income',
       amount: 1000000,
@@ -93,7 +179,6 @@ describe('Fund Queries & Transactions', () => {
     const fund = await createFund({ name: 'Tiết kiệm' });
     expect(fund.balance).toBe(0);
 
-    // Fail if deposit > wallet balance
     await expect(
       depositToFund({
         fundId: fund.id,
@@ -101,7 +186,6 @@ describe('Fund Queries & Transactions', () => {
       })
     ).rejects.toThrow('INSUFFICIENT_WALLET_BALANCE');
 
-    // Deposit 400k
     const depositTx = await depositToFund({
       fundId: fund.id,
       amount: 400000,
@@ -124,6 +208,37 @@ describe('Fund Queries & Transactions', () => {
     expect(assetSummary.totalAssets).toBe(1000000);
   });
 
+  it('serializes concurrent deposits and withdrawals to prevent TOCTOU overdrafts', async () => {
+    const wallet = await getDefaultAccount();
+    await createTransaction({
+      type: 'income',
+      amount: 1000000,
+      currency: 'VND',
+      accountId: wallet.id,
+      date: '2026-10-01',
+    });
+
+    const fund = await createFund({ name: 'Emergency' });
+
+    const depositResults = await Promise.allSettled([
+      depositToFund({ fundId: fund.id, amount: 700000 }),
+      depositToFund({ fundId: fund.id, amount: 700000 }),
+    ]);
+
+    expect(depositResults.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    expect((await getDefaultAccount()).balance).toBe(300000);
+    expect((await getFundById(fund.id))?.balance).toBe(700000);
+
+    const withdrawResults = await Promise.allSettled([
+      withdrawFromFund({ fundId: fund.id, amount: 500000 }),
+      withdrawFromFund({ fundId: fund.id, amount: 500000 }),
+    ]);
+
+    expect(withdrawResults.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    expect((await getFundById(fund.id))?.balance).toBe(200000);
+    expect((await getDefaultAccount()).balance).toBe(800000);
+  });
+
   it('withdraws from fund to wallet and respects fund balance', async () => {
     const wallet = await getDefaultAccount();
     await createTransaction({
@@ -137,7 +252,6 @@ describe('Fund Queries & Transactions', () => {
     const fund = await createFund({ name: 'Tiết kiệm' });
     await depositToFund({ fundId: fund.id, amount: 500000 });
 
-    // Withdraw more than fund balance fails
     await expect(
       withdrawFromFund({
         fundId: fund.id,
@@ -145,7 +259,6 @@ describe('Fund Queries & Transactions', () => {
       })
     ).rejects.toThrow('INSUFFICIENT_FUND_BALANCE');
 
-    // Withdraw 200k
     const withdrawTx = await withdrawFromFund({
       fundId: fund.id,
       amount: 200000,
@@ -177,7 +290,6 @@ describe('Fund Queries & Transactions', () => {
 
     await depositToFund({ fundId: fundA.id, amount: 500000 });
 
-    // Cannot transfer to self
     await expect(
       transferBetweenFunds({
         fromFundId: fundA.id,
@@ -186,7 +298,6 @@ describe('Fund Queries & Transactions', () => {
       })
     ).rejects.toThrow('INVALID_FUND_TRANSFER');
 
-    // Transfer 200k from A to B
     const transferTx = await transferBetweenFunds({
       fromFundId: fundA.id,
       toFundId: fundB.id,
@@ -221,7 +332,6 @@ describe('Fund Queries & Transactions', () => {
     const fund = await createFund({ name: 'Quỹ ăn uống tiệc tùng' });
     await depositToFund({ fundId: fund.id, amount: 400000 });
 
-    // Spending more than fund balance fails
     await expect(
       createTransaction({
         type: 'expense',
@@ -233,7 +343,6 @@ describe('Fund Queries & Transactions', () => {
       })
     ).rejects.toThrow('INSUFFICIENT_FUND_BALANCE');
 
-    // Spend 150k from fund
     const expenseTx = await createTransaction({
       type: 'expense',
       amount: 150000,
@@ -249,8 +358,8 @@ describe('Fund Queries & Transactions', () => {
     const updatedFund = await getFundById(fund.id);
     const updatedWallet = await getDefaultAccount();
 
-    expect(updatedFund?.balance).toBe(250000); // 400k - 150k
-    expect(updatedWallet.balance).toBe(600000); // wallet unchanged!
+    expect(updatedFund?.balance).toBe(250000);
+    expect(updatedWallet.balance).toBe(600000);
   });
 
   it('receives income directly to a fund without affecting wallet balance', async () => {
@@ -273,7 +382,7 @@ describe('Fund Queries & Transactions', () => {
     const updatedWallet = await getDefaultAccount();
 
     expect(updatedFund?.balance).toBe(500000);
-    expect(updatedWallet.balance).toBe(0); // wallet unchanged!
+    expect(updatedWallet.balance).toBe(0);
   });
 
   it('handles fund history querying correctly', async () => {
@@ -300,8 +409,8 @@ describe('Fund Queries & Transactions', () => {
     const historyA = await getFundTransactions(fundA.id);
     const historyB = await getFundTransactions(fundB.id);
 
-    expect(historyA).toHaveLength(2); // deposit (to_fund_id=A) and transfer (fund_id=A)
-    expect(historyB).toHaveLength(1); // transfer (to_fund_id=B)
+    expect(historyA).toHaveLength(2);
+    expect(historyB).toHaveLength(1);
   });
 
   it('deleting an empty fund soft-deletes it', async () => {
@@ -316,7 +425,8 @@ describe('Fund Queries & Transactions', () => {
     expect(deleted?.is_deleted).toBe(1);
   });
 
-  it('deleting a non-empty fund requires resolution action', async () => {
+  it('deleting a non-empty fund requires resolution action and localizes system notes', async () => {
+    setCurrentLanguage('en');
     const wallet = await getDefaultAccount();
     await createTransaction({
       type: 'income',
@@ -326,21 +436,23 @@ describe('Fund Queries & Transactions', () => {
       date: '2026-10-01',
     });
 
-    const fundA = await createFund({ name: 'Quỹ Có Tiền' });
+    const fundA = await createFund({ name: 'Funded' });
     await depositToFund({ fundId: fundA.id, amount: 200000 });
 
-    // Should fail without action
     await expect(deleteFund(fundA.id)).rejects.toThrow('FUND_NON_ZERO_BALANCE_ON_DELETE');
 
-    // Refund to wallet
     await deleteFund(fundA.id, { action: 'refund_to_wallet' });
 
     const updatedFund = await getFundById(fundA.id);
     const updatedWallet = await getDefaultAccount();
+    const history = await getFundTransactions(fundA.id);
 
     expect(updatedFund?.is_deleted).toBe(1);
     expect(updatedFund?.balance).toBe(0);
-    expect(updatedWallet.balance).toBe(1000000); // 800k + 200k refund
+    expect(updatedWallet.balance).toBe(1000000);
+    expect(history.find((tx) => tx.type === 'fund_withdrawal')?.note).toBe(
+      'Refund remaining balance to wallet on fund deletion'
+    );
   });
 
   it('deleting a non-empty fund with transfer_to_fund moves remaining balance', async () => {

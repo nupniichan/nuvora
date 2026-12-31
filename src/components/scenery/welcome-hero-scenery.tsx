@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, Easing, LayoutChangeEvent, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Animated, Easing, LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
 import Svg, {
   Circle,
   Defs,
@@ -11,8 +11,10 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
+import { useAnimationActive } from '@/hooks/use-animation-active';
 
 export function WelcomeHeroScenery() {
+  const isActive = useAnimationActive();
   const [dimensions, setDimensions] = useState({ width: 340, height: 180 });
 
   const [windmillRotation] = useState(() => new Animated.Value(0));
@@ -20,12 +22,16 @@ export function WelcomeHeroScenery() {
   const [petalMotion] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    if (!isActive) {
+      return;
+    }
+
     const windmillAnimation = Animated.loop(
       Animated.timing(windmillRotation, {
         toValue: 1,
         duration: 9000,
         easing: Easing.linear,
-        useNativeDriver: false,
+        useNativeDriver: Platform.OS !== 'web',
         isInteraction: false,
       })
     );
@@ -35,7 +41,7 @@ export function WelcomeHeroScenery() {
         toValue: 1,
         duration: 38000,
         easing: Easing.linear,
-        useNativeDriver: false,
+        useNativeDriver: Platform.OS !== 'web',
         isInteraction: false,
       })
     );
@@ -45,7 +51,7 @@ export function WelcomeHeroScenery() {
         toValue: 1,
         duration: 4500,
         easing: Easing.linear,
-        useNativeDriver: false,
+        useNativeDriver: Platform.OS !== 'web',
         isInteraction: false,
       })
     );
@@ -59,12 +65,16 @@ export function WelcomeHeroScenery() {
       cloudAnimation.stop();
       petalAnimation.stop();
     };
-  }, [windmillRotation, cloudOffset, petalMotion]);
+  }, [isActive, windmillRotation, cloudOffset, petalMotion]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width: layoutWidth, height: layoutHeight } = event.nativeEvent.layout;
     if (layoutWidth > 0 && layoutHeight > 0) {
-      setDimensions({ width: layoutWidth, height: layoutHeight });
+      setDimensions((prev) =>
+        prev.width === layoutWidth && prev.height === layoutHeight
+          ? prev
+          : { width: layoutWidth, height: layoutHeight }
+      );
     }
   };
 

@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
@@ -8,44 +8,68 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Colors } from '@/constants/theme';
+import { clearOnboardingDraft, getOnboardingDraft } from '@/features/onboarding/onboarding-draft';
 import { completeOnboarding } from '@/features/onboarding/onboarding-service';
+import { getAppLanguage } from '@/i18n';
 import { isBiometricsAvailable } from '@/services/security/auth-service';
+import { logger } from '@/shared/logger';
 
 export default function SetupBiometricScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const params = useLocalSearchParams<{
-    lang: string;
-    currency: string;
-    password: string;
-    template: 'personal' | 'empty';
-  }>();
+  const draft = getOnboardingDraft();
 
   const [available, setAvailable] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [completed, setCompleted] = useState<boolean>(false);
 
   useEffect(() => {
+    let cancelled = false;
     async function checkBiometricsSupport() {
       const isSupported = await isBiometricsAvailable();
-      setAvailable(isSupported);
+      if (!cancelled) {
+        setAvailable(isSupported);
+      }
     }
     void checkBiometricsSupport();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
+  if (!draft.masterPassword && !completed) {
+    return <Redirect href="/(auth)/setup-password" />;
+  }
+
   const handleChoice = async (enable: boolean) => {
+    if (loading) return;
+    const currentDraft = getOnboardingDraft();
+    if (!currentDraft.masterPassword) {
+      router.replace('/(auth)/setup-password');
+      return;
+    }
+
     setLoading(true);
+    setError(null);
     try {
+      const language = currentDraft.lang ?? getAppLanguage();
+      const defaultCurrency = language === 'en' ? 'USD' : 'VND';
+
       await completeOnboarding({
-        masterPassword: params.password,
+        masterPassword: currentDraft.masterPassword,
         enableBiometrics: enable,
-        currency: params.currency || 'VND',
-        language: (params.lang as 'vi' | 'en') || 'vi',
-        templateOption: params.template || 'personal',
+        currency: currentDraft.currency || defaultCurrency,
+        language,
+        templateOption: currentDraft.templateOption || 'personal',
       });
 
+      setCompleted(true);
+      clearOnboardingDraft();
       router.replace('/(main)');
-    } catch (error) {
-      console.error('Failed onboarding completion', error);
+    } catch (err: unknown) {
+      logger.error('Failed onboarding completion', err);
+      setError(err instanceof Error && err.message ? err.message : t('common.error'));
       setLoading(false);
     }
   };
@@ -66,6 +90,12 @@ export default function SetupBiometricScreen() {
             {t(available ? 'onboarding.biometricAvailable' : 'onboarding.biometricUnavailable')}
           </Text>
         </Card>
+
+        {error ? (
+          <Text accessibilityRole="alert" style={styles.errorText}>
+            {error}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.footer}>
@@ -75,6 +105,7 @@ export default function SetupBiometricScreen() {
             onPress={() => handleChoice(true)}
             variant="primary"
             loading={loading}
+            disabled={loading}
           />
         ) : null}
         <Button
@@ -82,6 +113,7 @@ export default function SetupBiometricScreen() {
           onPress={() => handleChoice(false)}
           variant="outline"
           loading={loading}
+          disabled={loading}
         />
       </View>
     </SafeAreaView>
@@ -131,6 +163,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
     paddingHorizontal: 16,
+  },
+  errorText: {
+    fontSize: 13,
+    color: Colors.error,
+    textAlign: 'center',
   },
   footer: {
     padding: 24,

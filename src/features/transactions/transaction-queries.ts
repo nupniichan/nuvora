@@ -1,5 +1,5 @@
-import { getDatabase, withGoalTransaction } from '@/database/database';
-import { runGoalWrite } from '@/database/goal-write';
+import { getDatabase, withWriteTransaction } from '@/database/database';
+import { enqueueDbWrite } from '@/database/write-queue';
 import { FundRow, TransactionRow, TransactionType } from '@/database/types';
 import { generateUUID } from '@/shared/uuid';
 import { requireMonthlyLimitApproval } from '@/features/budgets/monthly-limits';
@@ -11,6 +11,7 @@ export interface TransactionFilter {
   categoryId?: string;
   type?: TransactionType;
   startDate?: string;
+  startDateExclusive?: string;
   endDate?: string;
   limit?: number;
 }
@@ -18,7 +19,7 @@ export interface TransactionFilter {
 export async function getTransactions(filter: TransactionFilter = {}): Promise<TransactionRow[]> {
   const db = getDatabase();
   const conditions: string[] = [];
-  const params: any[] = [];
+  const params: (string | number | null)[] = [];
 
   if (filter.accountId) {
     conditions.push('(account_id = ? OR to_account_id = ?)');
@@ -40,13 +41,24 @@ export async function getTransactions(filter: TransactionFilter = {}): Promise<T
     conditions.push('date >= ?');
     params.push(filter.startDate);
   }
+  if (filter.startDateExclusive) {
+    conditions.push('date > ?');
+    params.push(filter.startDateExclusive);
+  }
   if (filter.endDate) {
     conditions.push('date <= ?');
     params.push(filter.endDate.includes('T') ? filter.endDate : `${filter.endDate}T23:59:59`);
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const limitClause = filter.limit ? `LIMIT ${filter.limit}` : '';
+  let limitClause = '';
+  if (filter.limit !== undefined) {
+    if (!Number.isInteger(filter.limit) || filter.limit <= 0) {
+      throw new Error('INVALID_LIMIT');
+    }
+    limitClause = 'LIMIT ?';
+    params.push(filter.limit);
+  }
 
   const sql = `SELECT * FROM transactions ${whereClause} ORDER BY date DESC, created_at DESC ${limitClause};`;
   return await db.getAllAsync<TransactionRow>(sql, params);
@@ -57,8 +69,10 @@ export async function getTransactionById(id: string): Promise<TransactionRow | n
   return await db.getFirstAsync<TransactionRow>('SELECT * FROM transactions WHERE id = ?;', [id]);
 }
 
-export function createTransaction(data: Parameters<typeof createTransactionOnce>[0]): Promise<TransactionRow> {
-  return runGoalWrite(() => createTransactionOnce(data));
+export function createTransaction(
+  data: Parameters<typeof createTransactionOnce>[0]
+): Promise<TransactionRow> {
+  return enqueueDbWrite(() => createTransactionOnce(data));
 }
 
 async function createTransactionOnce(data: {
@@ -103,6 +117,14 @@ async function createTransactionOnce(data: {
       data.monthlyLimitApproval
     );
 
+    if (data.type === 'expense' && data.fundId) {
+      const fund = await db.getFirstAsync<FundRow>('SELECT * FROM funds WHERE id = ?;', [
+        data.fundId,
+      ]);
+      if (!fund || fund.is_deleted) throw new Error('FUND_NOT_FOUND');
+      if (fund.balance < data.amount) throw new Error('INSUFFICIENT_FUND_BALANCE');
+    }
+
     await db.runAsync(
       `INSERT INTO transactions (id, type, amount, currency, account_id, to_account_id, fund_id, to_fund_id, category_id, recurring_rule_id, occurrence_id, note, date, status, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?);`,
@@ -141,9 +163,6 @@ async function createTransactionOnce(data: {
       }
     } else if (data.type === 'expense') {
       if (data.fundId) {
-        const fund = await db.getFirstAsync<FundRow>('SELECT * FROM funds WHERE id = ?;', [data.fundId]);
-        if (!fund || fund.is_deleted) throw new Error('FUND_NOT_FOUND');
-        if (fund.balance < data.amount) throw new Error('INSUFFICIENT_FUND_BALANCE');
         await db.runAsync('UPDATE funds SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
           data.amount,
           now,
@@ -227,8 +246,8 @@ export function isEditableTransaction(transaction: Pick<TransactionRow, 'id' | '
 
 export async function deleteTransaction(id: string): Promise<void> {
   if (isGoalCompletionTransaction(id)) {
-    return runGoalWrite(async () => {
-      await withGoalTransaction(async (txn) => {
+    return enqueueDbWrite(async () => {
+      await withWriteTransaction(async (txn) => {
         const entry = await txn.getFirstAsync<TransactionRow>(
           'SELECT * FROM transactions WHERE id = ?;',
           [id]
@@ -249,88 +268,91 @@ export async function deleteTransaction(id: string): Promise<void> {
       });
     });
   }
-  const db = getDatabase();
-  const tx = await getTransactionById(id);
-  if (!tx) return;
 
-  const now = new Date().toISOString();
+  return enqueueDbWrite(async () => {
+    const now = new Date().toISOString();
 
-  await db.withTransactionAsync(async () => {
-    if (tx.type === 'income') {
-      if (tx.fund_id) {
-        await db.runAsync('UPDATE funds SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
-          tx.amount,
-          now,
-          tx.fund_id,
-        ]);
-      } else {
-        await db.runAsync('UPDATE accounts SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
+    await withWriteTransaction(async (txn) => {
+      const tx = await txn.getFirstAsync<TransactionRow>(
+        'SELECT * FROM transactions WHERE id = ?;',
+        [id]
+      );
+      if (!tx) return;
+
+      if (tx.type === 'income') {
+        if (tx.fund_id) {
+          await txn.runAsync('UPDATE funds SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
+            tx.amount,
+            now,
+            tx.fund_id,
+          ]);
+        } else {
+          await txn.runAsync(
+            'UPDATE accounts SET balance = balance - ?, updated_at = ? WHERE id = ?;',
+            [tx.amount, now, tx.account_id]
+          );
+        }
+      } else if (tx.type === 'expense') {
+        if (tx.fund_id) {
+          await txn.runAsync('UPDATE funds SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
+            tx.amount,
+            now,
+            tx.fund_id,
+          ]);
+        } else {
+          await txn.runAsync(
+            'UPDATE accounts SET balance = balance + ?, updated_at = ? WHERE id = ?;',
+            [tx.amount, now, tx.account_id]
+          );
+        }
+      } else if (tx.type === 'fund_deposit' && tx.to_fund_id) {
+        await txn.runAsync('UPDATE accounts SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
           tx.amount,
           now,
           tx.account_id,
         ]);
-      }
-    } else if (tx.type === 'expense') {
-      if (tx.fund_id) {
-        await db.runAsync('UPDATE funds SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
+        await txn.runAsync('UPDATE funds SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
+          tx.amount,
+          now,
+          tx.to_fund_id,
+        ]);
+      } else if (tx.type === 'fund_withdrawal' && tx.fund_id) {
+        await txn.runAsync('UPDATE funds SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
           tx.amount,
           now,
           tx.fund_id,
         ]);
-      } else {
-        await db.runAsync('UPDATE accounts SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
+        await txn.runAsync('UPDATE accounts SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
           tx.amount,
           now,
           tx.account_id,
         ]);
+      } else if (tx.type === 'fund_transfer' && tx.fund_id && tx.to_fund_id) {
+        await txn.runAsync('UPDATE funds SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
+          tx.amount,
+          now,
+          tx.fund_id,
+        ]);
+        await txn.runAsync('UPDATE funds SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
+          tx.amount,
+          now,
+          tx.to_fund_id,
+        ]);
+      } else if (tx.type === 'transfer' && tx.to_account_id) {
+        await txn.runAsync('UPDATE accounts SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
+          tx.amount,
+          now,
+          tx.account_id,
+        ]);
+        await txn.runAsync('UPDATE accounts SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
+          tx.amount,
+          now,
+          tx.to_account_id,
+        ]);
       }
-    } else if (tx.type === 'fund_deposit' && tx.to_fund_id) {
-      await db.runAsync('UPDATE accounts SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
-        tx.amount,
-        now,
-        tx.account_id,
-      ]);
-      await db.runAsync('UPDATE funds SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
-        tx.amount,
-        now,
-        tx.to_fund_id,
-      ]);
-    } else if (tx.type === 'fund_withdrawal' && tx.fund_id) {
-      await db.runAsync('UPDATE funds SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
-        tx.amount,
-        now,
-        tx.fund_id,
-      ]);
-      await db.runAsync('UPDATE accounts SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
-        tx.amount,
-        now,
-        tx.account_id,
-      ]);
-    } else if (tx.type === 'fund_transfer' && tx.fund_id && tx.to_fund_id) {
-      await db.runAsync('UPDATE funds SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
-        tx.amount,
-        now,
-        tx.fund_id,
-      ]);
-      await db.runAsync('UPDATE funds SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
-        tx.amount,
-        now,
-        tx.to_fund_id,
-      ]);
-    } else if (tx.type === 'transfer' && tx.to_account_id) {
-      await db.runAsync('UPDATE accounts SET balance = balance + ?, updated_at = ? WHERE id = ?;', [
-        tx.amount,
-        now,
-        tx.account_id,
-      ]);
-      await db.runAsync('UPDATE accounts SET balance = balance - ?, updated_at = ? WHERE id = ?;', [
-        tx.amount,
-        now,
-        tx.to_account_id,
-      ]);
-    }
 
-    await db.runAsync('DELETE FROM transactions WHERE id = ?;', [id]);
+      await txn.runAsync('DELETE FROM transactions WHERE id = ?;', [id]);
+    });
   });
 }
 
@@ -338,7 +360,7 @@ export function updateTransaction(
   id: string,
   data: Parameters<typeof updateTransactionOnce>[1]
 ): Promise<TransactionRow> {
-  return runGoalWrite(() => updateTransactionOnce(id, data));
+  return enqueueDbWrite(() => updateTransactionOnce(id, data));
 }
 
 async function updateTransactionOnce(
@@ -444,7 +466,9 @@ async function updateTransactionOnce(
       }
     } else if (newType === 'expense') {
       if (newFundId) {
-        const fund = await db.getFirstAsync<FundRow>('SELECT * FROM funds WHERE id = ?;', [newFundId]);
+        const fund = await db.getFirstAsync<FundRow>('SELECT * FROM funds WHERE id = ?;', [
+          newFundId,
+        ]);
         if (!fund || fund.is_deleted) throw new Error('FUND_NOT_FOUND');
         if (fund.balance < newAmount) throw new Error('INSUFFICIENT_FUND_BALANCE');
         await db.runAsync('UPDATE funds SET balance = balance - ?, updated_at = ? WHERE id = ?;', [

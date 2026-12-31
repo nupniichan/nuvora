@@ -35,7 +35,9 @@
     "all": "All",
     "removeSelection": "Clear",
     "searchIcons": "Search icons...",
-    "success": "Success"
+    "success": "Success",
+    "chooseColor": "Choose color {{color}}",
+    "chooseIcon": "Choose icon {{icon}}"
   },
   "onboarding": {
     "welcomeTitle": "Welcome to Nuvora",
@@ -66,7 +68,8 @@
     "templateMinimal": "Minimal",
     "templateEmpty": "Start from scratch",
     "templatePersonalDescription": "Includes common income and expense categories such as food, housing and utilities.",
-    "templateEmptyDescription": "Start with no categories and build your own from scratch."
+    "templateEmptyDescription": "Start with no categories and build your own from scratch.",
+    "unlockCooldown": "Too many failed attempts. Please try again in {{seconds}} seconds."
   },
   "categories": {
     "title": "Manage categories",
@@ -518,7 +521,18 @@
     "autoSavePromptDesc": "Do you want to allow Nuvora to automatically use \"{{folder}}\" for periodic backups?",
     "allowAutoSave": "Allow auto-save",
     "dontAllowAutoSave": "No, I will save manually",
-    "savedToFolderSuccess": "Backup saved successfully to folder \"{{folder}}\"!"
+    "savedToFolderSuccess": "Backup saved successfully to folder \"{{folder}}\"!",
+    "errors": {
+      "passwordRequired": "Enter your backup password.",
+      "restorePasswordRequired": "Enter the password used to encrypt this backup.",
+      "invalidFormat": "The backup is not valid JSON or has an invalid format.",
+      "unsupportedVersion": "This backup version is not supported. Update Nuvora and try again.",
+      "invalidAuthData": "The backup encryption data is invalid.",
+      "invalidKdfParams": "The backup password derivation settings are invalid or unsupported.",
+      "unsupportedKdf": "This backup uses Argon2id. Restore it in the Android or iOS app.",
+      "decryptFailed": "Could not decrypt this backup. Check your password and file.",
+      "corruptedPayload": "The backup data is missing or invalid. No data was restored."
+    }
   },
   "currencySwitch": {
     "description": "Convert saved balances, transactions, recurring entries, budgets and goals to VND or USD. New entries will use the new currency.",
@@ -575,7 +589,10 @@
     "systemTimezoneHint": "Use device timezone ({{gmt}})",
     "localFirstTagline": "Private-first personal finance",
     "privacyDescription": "Your financial data is stored directly on your device.",
-    "financeManagement": "Manage your finances"
+    "financeManagement": "Manage your finances",
+    "noMatchingTimezone": "No matching timezones",
+    "webLocalStorage": "AES-256-GCM browser storage (preview)",
+    "webPreviewNotice": "Web is a preview. It uses PBKDF2 and browser storage without a hardware keystore. Argon2id backups from Android or iOS must be restored in the mobile app."
   },
   "splash": {
     "tagline": "Your money, your privacy, your data"
@@ -655,7 +672,9 @@
       "thu": "Th",
       "fri": "Fr",
       "sat": "Sa"
-    }
+    },
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month"
   },
   "funds": {
     "title": "Manage Funds",
@@ -715,8 +734,13 @@
       "insufficientFund": "Insufficient fund balance.",
       "insufficientWallet": "Insufficient wallet balance.",
       "invalidTransfer": "Cannot transfer money to the same fund.",
-      "deleteError": "Could not delete fund. Please try again."
-    }
+      "deleteError": "Could not delete fund. Please try again.",
+      "currencyMismatch": "The source and destination must use the same currency.",
+      "invalidAmount": "Enter a positive amount within the supported range and currency precision."
+    },
+    "moveUp": "Move fund up",
+    "moveDown": "Move fund down",
+    "historyError": "Could not load fund history. Close and reopen to retry."
   },
   "categoryDetail": {
     "uncategorized": "Uncategorized",

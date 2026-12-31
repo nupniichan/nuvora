@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -8,31 +8,31 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Colors } from '@/constants/theme';
+import { getOnboardingDraft, setOnboardingDraft } from '@/features/onboarding/onboarding-draft';
+import { getAppLanguage } from '@/i18n';
 import { CURRENCIES } from '@/shared/currency-config';
 
 export default function SetupCurrencyScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const params = useLocalSearchParams<{
-    lang?: string;
-    password?: string;
-    enableBiometrics?: string;
-  }>();
+  const draft = getOnboardingDraft();
+  const effectiveLang = draft.lang ?? getAppLanguage();
 
   const [selectedCurrency, setSelectedCurrency] = useState<string>(
-    params.lang === 'en' ? 'USD' : 'VND'
+    draft.currency ?? (effectiveLang === 'en' ? 'USD' : 'VND')
   );
 
+  if (!draft.masterPassword) {
+    return <Redirect href="/(auth)/setup-password" />;
+  }
+
   const handleNext = () => {
-    router.push({
-      pathname: '/(auth)/setup-categories',
-      params: {
-        lang: params.lang || 'vi',
-        password: params.password,
-        enableBiometrics: params.enableBiometrics,
-        currency: selectedCurrency,
-      },
-    });
+    if (!getOnboardingDraft().masterPassword) {
+      router.replace('/(auth)/setup-password');
+      return;
+    }
+    setOnboardingDraft({ currency: selectedCurrency });
+    router.push('/(auth)/setup-categories');
   };
 
   return (
@@ -52,9 +52,7 @@ export default function SetupCurrencyScreen() {
                 onPress={() => setSelectedCurrency(currencyItem.code)}
                 activeOpacity={0.8}
               >
-                <Card
-                  style={[styles.card, isSelected && styles.selectedCard]}
-                >
+                <Card style={[styles.card, isSelected && styles.selectedCard]}>
                   <View style={styles.badge}>
                     <Text style={styles.symbol}>{currencyItem.symbol}</Text>
                   </View>

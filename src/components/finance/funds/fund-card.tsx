@@ -1,20 +1,21 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 
 import { Card } from '@/components/ui/card';
 import { Colors } from '@/constants/theme';
 import { FundRow } from '@/database/types';
+import { useLocale } from '@/hooks/use-locale';
+import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { resolveMaterialIcon } from '@/shared/material-icons';
 import { formatMoney } from '@/shared/money';
-import { FundsManagerStyles } from '../funds-manager.styles';
+import { createFundsManagerStyles } from '../funds-manager.styles';
 
 export interface FundCardProps {
   fund: FundRow;
   index: number;
   totalCount: number;
-  locale: string;
-  theme: typeof Colors.light;
-  styles: FundsManagerStyles;
-  t: (key: string, options?: any) => string;
   onMoveUp: (index: number) => void;
   onMoveDown: (index: number) => void;
   onDeposit: (fund: FundRow) => void;
@@ -29,10 +30,6 @@ export function FundCard({
   fund,
   index,
   totalCount,
-  locale,
-  theme,
-  styles,
-  t,
   onMoveUp,
   onMoveDown,
   onDeposit,
@@ -42,13 +39,18 @@ export function FundCard({
   onEdit,
   onDelete,
 }: FundCardProps) {
-  const hasTargetAmount = fund.target_amount !== null && fund.target_amount > 0;
-  const targetVal = hasTargetAmount ? fund.target_amount! : 1;
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const { localeTag } = useLocale();
+  const styles = useThemedStyles(createFundsManagerStyles);
+
+  const targetAmount = fund.target_amount;
+  const hasTargetAmount = targetAmount !== null && targetAmount > 0;
   const currentVal = Math.max(0, fund.balance);
   const percentage = hasTargetAmount
-    ? currentVal >= targetVal
+    ? currentVal >= targetAmount
       ? 100
-      : Math.floor((currentVal / targetVal) * 100)
+      : Math.floor((currentVal / targetAmount) * 100)
     : null;
 
   return (
@@ -61,7 +63,7 @@ export function FundCard({
           ]}
         >
           <MaterialIcons
-            name={(fund.icon as any) || 'savings'}
+            name={resolveMaterialIcon(fund.icon, 'savings')}
             size={20}
             color="#FFFFFF"
           />
@@ -81,8 +83,9 @@ export function FundCard({
             <TouchableOpacity
               onPress={() => onMoveUp(index)}
               style={styles.reorderBtn}
+              hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel="Move up"
+              accessibilityLabel={t('funds.moveUp')}
             >
               <MaterialIcons name="arrow-upward" size={16} color={theme.textSecondary} />
             </TouchableOpacity>
@@ -91,8 +94,9 @@ export function FundCard({
             <TouchableOpacity
               onPress={() => onMoveDown(index)}
               style={styles.reorderBtn}
+              hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel="Move down"
+              accessibilityLabel={t('funds.moveDown')}
             >
               <MaterialIcons name="arrow-downward" size={16} color={theme.textSecondary} />
             </TouchableOpacity>
@@ -108,7 +112,8 @@ export function FundCard({
                 styles.progressBar,
                 {
                   width: `${percentage}%`,
-                  backgroundColor: percentage >= 100 ? Colors.income : fund.color || Colors.primaryDark,
+                  backgroundColor:
+                    percentage >= 100 ? Colors.income : fund.color || Colors.primaryDark,
                 },
               ]}
             />
@@ -118,7 +123,7 @@ export function FundCard({
               {t('funds.targetProgress', { percent: percentage })}
             </Text>
             <Text style={styles.targetValue}>
-              {formatMoney(fund.target_amount!, fund.currency, locale)}
+              {formatMoney(targetAmount, fund.currency, localeTag)}
             </Text>
           </View>
         </View>
@@ -127,7 +132,7 @@ export function FundCard({
       <View style={styles.balanceRow}>
         <Text style={styles.balanceLabel}>{t('funds.currentBalance')}</Text>
         <Text style={styles.balanceValue}>
-          {formatMoney(fund.balance, fund.currency, locale)}
+          {formatMoney(fund.balance, fund.currency, localeTag)}
         </Text>
       </View>
 
@@ -173,6 +178,7 @@ export function FundCard({
         <TouchableOpacity
           style={styles.iconOnlyBtn}
           onPress={() => onEdit(fund)}
+          hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={t('common.edit')}
         >
@@ -182,6 +188,7 @@ export function FundCard({
         <TouchableOpacity
           style={styles.iconOnlyBtn}
           onPress={() => onDelete(fund)}
+          hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={t('common.delete')}
         >

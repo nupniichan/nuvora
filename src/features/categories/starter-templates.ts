@@ -1,4 +1,9 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+import type { CategoryGroupRow } from '@/database/types';
 import { generateUUID } from '@/shared/uuid';
+
+type StarterTemplateDatabase = Pick<SQLiteDatabase, 'getAllAsync' | 'runAsync'>;
 
 export interface StarterGroupTemplate {
   nameVi: string;
@@ -118,7 +123,7 @@ export function localizeStarterCategoryName(name: string, lang: 'vi' | 'en'): st
 }
 
 export async function seedSingleGroupTemplate(
-  db: any,
+  db: StarterTemplateDatabase,
   group: StarterGroupTemplate,
   lang: 'vi' | 'en' = 'vi'
 ): Promise<string> {
@@ -126,13 +131,11 @@ export async function seedSingleGroupTemplate(
   const groupId = generateUUID();
   const groupName = lang === 'vi' ? group.nameVi : group.nameEn;
 
-  let maxSort = 1;
-  try {
-    const existing = await db.getAllAsync(`SELECT sort_order FROM category_groups WHERE type = ?;`, [group.type]);
-    if (existing && existing.length > 0) {
-      maxSort = Math.max(...existing.map((g: any) => g.sort_order || 0)) + 1;
-    }
-  } catch {}
+  const existing = await db.getAllAsync<Pick<CategoryGroupRow, 'sort_order'>>(
+    `SELECT sort_order FROM category_groups WHERE type = ?;`,
+    [group.type]
+  );
+  const maxSort = existing.reduce((maximum, row) => Math.max(maximum, row.sort_order || 0), 0) + 1;
 
   await db.runAsync(
     `INSERT INTO category_groups (id, name, icon, color, sort_order, type, is_system, created_at)
@@ -155,7 +158,10 @@ export async function seedSingleGroupTemplate(
   return groupId;
 }
 
-export async function seedStarterCategories(db: any, lang: 'vi' | 'en' = 'vi'): Promise<void> {
+export async function seedStarterCategories(
+  db: Pick<StarterTemplateDatabase, 'runAsync'>,
+  lang: 'vi' | 'en' = 'vi'
+): Promise<void> {
   const now = new Date().toISOString();
 
   let groupSort = 1;

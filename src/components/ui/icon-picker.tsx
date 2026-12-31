@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import { Colors } from '@/constants/theme';
+import type { MaterialIconName } from '@/shared/material-icons';
 
 export const POPULAR_ICONS = [
 
@@ -97,7 +98,7 @@ export const POPULAR_ICONS = [
   'flag',
   'star',
   'category',
-];
+] satisfies MaterialIconName[];
 
 interface IconPickerProps {
   label?: string;
@@ -133,7 +134,11 @@ export function IconPicker({
           onChangeText={setSearch}
         />
         {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch('')}>
+          <TouchableOpacity
+            accessibilityLabel={t('datePicker.clear')}
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => setSearch('')}>
             <MaterialIcons name="close" size={16} color={Colors.light.textSecondary} />
           </TouchableOpacity>
         )}
@@ -149,7 +154,11 @@ export function IconPicker({
           const isSelected = selectedIcon === iconName;
           return (
             <TouchableOpacity
+              accessibilityRole="button"
+              hitSlop={8}
               key={iconName}
+              accessibilityLabel={t('common.chooseIcon', { icon: iconName.replaceAll('-', ' ') })}
+              accessibilityState={{ selected: isSelected }}
               style={[
                 styles.iconBtn,
                 isSelected && {
@@ -161,7 +170,7 @@ export function IconPicker({
               onPress={() => onSelectIcon(iconName)}
             >
               <MaterialIcons
-                name={iconName as any}
+                name={iconName}
                 size={22}
                 color={isSelected ? '#FFFFFF' : Colors.light.text}
               />

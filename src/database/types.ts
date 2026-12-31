@@ -30,6 +30,7 @@ export interface CategoryGroupRow {
   sort_order: number;
   type: CategoryType;
   is_system: number;
+  is_archived?: number;
   created_at: string;
 }
 

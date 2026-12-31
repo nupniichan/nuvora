@@ -1,13 +1,16 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, LayoutChangeEvent, StyleProp, ViewStyle } from 'react-native';
+import type { ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, LayoutChangeEvent, Platform, StyleProp, ViewStyle } from 'react-native';
 
 import { collapsibleSectionStyles as styles } from './collapsible-section.styles';
+
+const isNative = Platform.OS !== 'web';
 
 export interface CollapsibleSectionProps {
   isOpen: boolean;
   style?: StyleProp<ViewStyle>;
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 export function CollapsibleSection({ isOpen, style, children }: CollapsibleSectionProps) {
@@ -20,10 +23,6 @@ export function CollapsibleSection({ isOpen, style, children }: CollapsibleSecti
   );
   const initiallyOpenRef = useRef(isOpen);
   const hasMeasuredInitialRef = useRef(false);
-
-  if (isOpen && !rendered) {
-    setRendered(true);
-  }
 
   useEffect(() => {
     let cancelled = false;
@@ -88,13 +87,14 @@ export function CollapsibleSection({ isOpen, style, children }: CollapsibleSecti
   }, [isOpen, contentHeight, rendered, heightAnim, progressAnim]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
+    if (isOpen) setRendered(true);
     const h = event.nativeEvent.layout.height;
     if (h > 0 && Math.abs(h - contentHeight) > 0.5) {
       setContentHeight(h);
     }
   };
 
-  if (!rendered) return null;
+  if (!isOpen && !rendered) return null;
 
   return (
     <Animated.View
@@ -132,13 +132,16 @@ export interface AnimatedChevronProps {
 
 export function AnimatedChevron({ expanded, color, size = 18 }: AnimatedChevronProps) {
   const [rotation] = useState(() => new Animated.Value(expanded ? 1 : 0));
+  const [rotate] = useState(() =>
+    rotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] })
+  );
 
   useEffect(() => {
     const animation = Animated.timing(rotation, {
       toValue: expanded ? 1 : 0,
       duration: 220,
       easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
+      useNativeDriver: isNative,
     });
     animation.start();
     return () => animation.stop();
@@ -147,11 +150,7 @@ export function AnimatedChevron({ expanded, color, size = 18 }: AnimatedChevronP
   return (
     <Animated.View
       style={{
-        transform: [
-          {
-            rotate: rotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }),
-          },
-        ],
+        transform: [{ rotate }],
       }}
     >
       <MaterialIcons name="expand-more" size={size} color={color} />

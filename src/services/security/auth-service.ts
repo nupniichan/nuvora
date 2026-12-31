@@ -2,9 +2,10 @@ import { Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 
 import { closeDatabase, deleteDatabase, initDatabase } from '@/database/database';
+import { logger } from '@/shared/logger';
 import { validatePassword } from '@/shared/validators';
 
-import { rewrapDEK, unwrapDEK } from './key-manager';
+import { rewrapDekWithActiveDek, unwrapDEK } from './key-manager';
 import {
   StorageKeys,
   deleteSecureItem,
@@ -16,6 +17,52 @@ import {
 
 let activeDekInMemory: string | null = null;
 let isUnlockedState: boolean = false;
+let unlockInProgress = false;
+let sessionGeneration = 0;
+
+const MAX_FREE_UNLOCK_ATTEMPTS = 5;
+const BASE_UNLOCK_COOLDOWN_MS = 5_000;
+const MAX_UNLOCK_COOLDOWN_MS = 300_000;
+
+let consecutiveUnlockFailures = 0;
+let unlockLockedUntilMs = 0;
+
+let sessionRevision = 0;
+const sessionListeners = new Set<() => void>();
+
+function notifySessionChange(): void {
+  sessionRevision += 1;
+  for (const listener of sessionListeners) {
+    try {
+      listener();
+    } catch (error) {
+      logger.error('Session change listener failed:', error);
+    }
+  }
+}
+
+export function getSessionRevision(): number {
+  return sessionRevision;
+}
+
+export function subscribeSessionChange(listener: () => void): () => void {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+
+export function getUnlockCooldownRemainingMs(now: number = Date.now()): number {
+  if (unlockLockedUntilMs <= now) {
+    return 0;
+  }
+  return unlockLockedUntilMs - now;
+}
+
+export function resetUnlockThrottle(): void {
+  consecutiveUnlockFailures = 0;
+  unlockLockedUntilMs = 0;
+}
 
 export async function isBiometricsAvailable(): Promise<boolean> {
   if (Platform.OS === 'web') {
@@ -25,7 +72,8 @@ export async function isBiometricsAvailable(): Promise<boolean> {
     const hasHardware = await LocalAuthentication.hasHardwareAsync();
     const isEnrolled = await LocalAuthentication.isEnrolledAsync();
     return hasHardware && isEnrolled;
-  } catch {
+  } catch (error) {
+    logger.warn('Failed to check biometric hardware availability:', error);
     return false;
   }
 }
@@ -68,55 +116,94 @@ export async function isPasswordAuthExpired(now: number = Date.now()): Promise<b
   if (lastAuthTime > now + 5 * 60 * 1000) {
     return true;
   }
-  return (now - lastAuthTime) >= PASSWORD_AUTH_MAX_AGE_MS;
+  return now - lastAuthTime >= PASSWORD_AUTH_MAX_AGE_MS;
 }
 
 export async function unlockWithPassword(password: string): Promise<boolean> {
+  if (unlockInProgress || getUnlockCooldownRemainingMs() > 0) {
+    return false;
+  }
+  unlockInProgress = true;
+  const generation = sessionGeneration;
   try {
-    if (await getSecureItem(StorageKeys.DELETION_PENDING) === 'true') return false;
+    if ((await getSecureItem(StorageKeys.DELETION_PENDING)) === 'true') {
+      return false;
+    }
     const dekHex = await unwrapDEK(password);
+    if (generation !== sessionGeneration) return false;
+    await initDatabase(dekHex);
+    if (generation !== sessionGeneration) {
+      await closeDatabase();
+      return false;
+    }
+    await recordPasswordAuthTime();
+    if (generation !== sessionGeneration) {
+      await closeDatabase();
+      return false;
+    }
     activeDekInMemory = dekHex;
     isUnlockedState = true;
-
-    await initDatabase(dekHex);
-    await recordPasswordAuthTime();
+    resetUnlockThrottle();
+    notifySessionChange();
     return true;
   } catch {
     activeDekInMemory = null;
     isUnlockedState = false;
+    await closeDatabase().catch(() => undefined);
+    consecutiveUnlockFailures += 1;
+    if (consecutiveUnlockFailures >= MAX_FREE_UNLOCK_ATTEMPTS) {
+      const backoffMs = Math.min(
+        MAX_UNLOCK_COOLDOWN_MS,
+        BASE_UNLOCK_COOLDOWN_MS * 2 ** (consecutiveUnlockFailures - MAX_FREE_UNLOCK_ATTEMPTS)
+      );
+      unlockLockedUntilMs = Date.now() + backoffMs;
+    }
     return false;
+  } finally {
+    unlockInProgress = false;
   }
 }
 
 export async function unlockWithBiometrics(): Promise<boolean> {
-  if (await getSecureItem(StorageKeys.DELETION_PENDING) === 'true') return false;
-  const canUseBio = (await isBiometricsAvailable()) && (await isBiometricsEnabled());
-  if (!canUseBio) {
-    return false;
-  }
-  if (await isPasswordAuthExpired()) {
-    return false;
-  }
-
+  if (unlockInProgress) return false;
+  unlockInProgress = true;
+  const generation = sessionGeneration;
   try {
-    const dekHex = await getBiometricProtectedItem(StorageKeys.BIOMETRIC_DEK);
-    if (!dekHex) return false;
+    if ((await getSecureItem(StorageKeys.DELETION_PENDING)) === 'true') return false;
+    const canUseBio = (await isBiometricsAvailable()) && (await isBiometricsEnabled());
+    if (!canUseBio || await isPasswordAuthExpired()) return false;
 
-    activeDekInMemory = dekHex;
+    const dekHex = await getBiometricProtectedItem(StorageKeys.BIOMETRIC_DEK);
+    if (!dekHex || generation !== sessionGeneration) return false;
+
     await initDatabase(dekHex);
+    if (generation !== sessionGeneration) {
+      await closeDatabase();
+      return false;
+    }
+    activeDekInMemory = dekHex;
     isUnlockedState = true;
+    resetUnlockThrottle();
+    notifySessionChange();
     return true;
   } catch {
     activeDekInMemory = null;
     isUnlockedState = false;
+    await closeDatabase().catch(() => undefined);
     return false;
+  } finally {
+    unlockInProgress = false;
   }
 }
 
 export function lockApp(): void {
+  sessionGeneration += 1;
   activeDekInMemory = null;
   isUnlockedState = false;
-  void closeDatabase().catch(() => undefined);
+  notifySessionChange();
+  void closeDatabase().catch((error) => {
+    logger.warn('Failed to close database during lockApp:', error);
+  });
 }
 
 export function isAppUnlocked(): boolean {
@@ -130,7 +217,7 @@ export function getActiveDek(): string | null {
 let accountOperation = false;
 let deletionOperation: Promise<void> | null = null;
 
-async function verifyCurrentPassword(password: string): Promise<void> {
+async function verifyCurrentPassword(password: string): Promise<string> {
   const activeDek = getActiveDek();
   if (!activeDek || !isAppUnlocked()) throw new Error('accountSecurity.sessionExpired');
   let dek: string;
@@ -142,6 +229,7 @@ async function verifyCurrentPassword(password: string): Promise<void> {
   if (dek !== activeDek || getActiveDek() !== activeDek || !isAppUnlocked()) {
     throw new Error('accountSecurity.sessionExpired');
   }
+  return dek;
 }
 
 export async function verifyMasterPassword(password: string): Promise<boolean> {
@@ -149,7 +237,7 @@ export async function verifyMasterPassword(password: string): Promise<boolean> {
     const activeDek = getActiveDek();
     if (!activeDek || !isAppUnlocked()) return false;
     const dek = await unwrapDEK(password);
-    return dek === activeDek;
+    return dek === activeDek && getActiveDek() === activeDek && isAppUnlocked();
   } catch {
     return false;
   }
@@ -162,8 +250,8 @@ export async function changePassword(currentPassword: string, newPassword: strin
   if (currentPassword === newPassword) throw new Error('accountSecurity.samePassword');
   accountOperation = true;
   try {
-    await verifyCurrentPassword(currentPassword);
-    await rewrapDEK(currentPassword, newPassword);
+    const dek = await verifyCurrentPassword(currentPassword);
+    await rewrapDekWithActiveDek(dek, newPassword);
     await recordPasswordAuthTime();
   } finally {
     accountOperation = false;
@@ -173,9 +261,12 @@ export async function changePassword(currentPassword: string, newPassword: strin
 export async function resumeAccountDeletion(): Promise<void> {
   if (deletionOperation) return deletionOperation;
   deletionOperation = (async () => {
-    if (await getSecureItem(StorageKeys.DELETION_PENDING) !== 'true') return;
+    if ((await getSecureItem(StorageKeys.DELETION_PENDING)) !== 'true') return;
+    sessionGeneration += 1;
     activeDekInMemory = null;
     isUnlockedState = false;
+    resetUnlockThrottle();
+    notifySessionChange();
     await deleteDatabase();
     for (const key of Object.values(StorageKeys)) {
       if (key !== StorageKeys.LANGUAGE && key !== StorageKeys.DELETION_PENDING) {
@@ -195,7 +286,7 @@ export async function deleteAccount(password: string): Promise<void> {
   if (accountOperation) throw new Error('accountSecurity.busy');
   accountOperation = true;
   try {
-    if (await getSecureItem(StorageKeys.DELETION_PENDING) === 'true') {
+    if ((await getSecureItem(StorageKeys.DELETION_PENDING)) === 'true') {
       await resumeAccountDeletion();
       return;
     }

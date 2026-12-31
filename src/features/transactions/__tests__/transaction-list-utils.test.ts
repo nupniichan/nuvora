@@ -133,6 +133,20 @@ describe('transaction-list-utils', () => {
     ).toEqual(['t5', 't4']);
   });
 
+  it('refreshes cached search text after transaction and category edits', () => {
+    const tx = makeTx();
+    const category = makeCategory();
+    const categories = new Map([[category.id, category]]);
+    const options = { typeFilter: 'all', monthFilter: null, categoryId: null,
+      searchQuery: 'ca phe', sortBy: 'date_desc' } as const;
+    expect(filterAndSortTransactions([tx], categories, options)).toEqual([tx]);
+    tx.note = 'Mua sách';
+    expect(filterAndSortTransactions([tx], categories, options)).toEqual([]);
+    category.name = 'Cà phê';
+    expect(filterAndSortTransactions([tx], categories, options)).toEqual([tx]);
+    expect(filterAndSortTransactions([tx], categories, { ...options, searchQuery: 'mua sach' })).toEqual([tx]);
+  });
+
   it('filters by month and category', () => {
     const result = filterAndSortTransactions(sampleTransactions, categoriesById, {
       typeFilter: 'all',

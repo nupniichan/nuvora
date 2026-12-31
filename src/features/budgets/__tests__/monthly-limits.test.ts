@@ -1,4 +1,5 @@
 import { closeDatabase, getDatabase } from '@/database/database.web';
+import { AutomationOccurrenceRow } from '@/database/types';
 import { getDefaultAccount, getAccountById } from '@/features/accounts/account-queries';
 import { createTransaction, updateTransaction, getTransactions } from '@/features/transactions/transaction-queries';
 import { confirmOccurrence, createRecurringRule, processRecurringCatchUp } from '@/features/recurring/recurring-queries';
@@ -104,7 +105,7 @@ it('leaves automatic over-limit occurrences pending until the user approves', as
   await saveMonthlyLimit(2026, 9, 'VND', 100, 'month');
   await createRecurringRule({ name: 'Expense', type: 'expense', amount: 60, currency: 'VND', accountId: account.id, frequency: 'daily', startDate: '2026-09-08', behavior: 'auto_post' });
   expect(await processRecurringCatchUp('2026-09-09')).toEqual({ processed: 1, created: 1 });
-  const pending = await getDatabase().getFirstAsync("SELECT * FROM automation_occurrences WHERE status = 'pending';");
+  const pending = await getDatabase().getFirstAsync<AutomationOccurrenceRow>("SELECT * FROM automation_occurrences WHERE status = 'pending';");
   const error = await confirmOccurrence(pending!.id).catch(e => e);
   expect(error).toBeInstanceOf(MonthlyLimitExceededError);
   expect(await getTransactions()).toHaveLength(1);

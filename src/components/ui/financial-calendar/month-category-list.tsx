@@ -7,9 +7,15 @@ import { Card } from '@/components/ui/card';
 import { AnimatedChevron, CollapsibleSection } from '@/components/ui/collapsible-section';
 import { TransactionRows } from '@/components/ui/transaction-rows';
 import { Colors } from '@/constants/theme';
-import { CategoryTransactionGroup, getCategoryLabel } from '@/features/insights/category-transactions';
+import {
+  CategoryTransactionGroup,
+  getCategoryLabel,
+} from '@/features/insights/category-transactions';
+import { useLocale } from '@/hooks/use-locale';
 import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
 import { formatDateDisplay } from '@/shared/date-utils';
+import { resolveMaterialIcon } from '@/shared/material-icons';
 import { formatMoney } from '@/shared/money';
 import { createMonthCategoryListStyles } from './month-category-list.styles';
 
@@ -22,9 +28,9 @@ interface Props {
 
 export function MonthCategoryList({ title, groups, currency, onPressTransaction }: Props) {
   const theme = useTheme();
-  const styles = createMonthCategoryListStyles(theme);
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'vi';
+  const styles = useThemedStyles(createMonthCategoryListStyles);
+  const { t } = useTranslation();
+  const { locale } = useLocale();
   const [openKey, setOpenKey] = useState<string | null>(null);
 
   return (
@@ -47,7 +53,11 @@ export function MonthCategoryList({ title, groups, currency, onPressTransaction 
             <View style={styles.typeRow}>
               <Text style={styles.typeLabel}>{t(`calendar.${type}`)}</Text>
               <Text style={[styles.typeLabel, { color: typeColor }]}>
-                {sign}{formatMoney(typeGroups.reduce((sum, group) => sum + group.totalAmount, 0), currency)}
+                {sign}
+                {formatMoney(
+                  typeGroups.reduce((sum, group) => sum + group.totalAmount, 0),
+                  currency
+                )}
               </Text>
             </View>
 
@@ -68,19 +78,22 @@ export function MonthCategoryList({ title, groups, currency, onPressTransaction 
                   >
                     <View style={styles.icon}>
                       <MaterialIcons
-                        name={(group.icon as any) || 'category'}
+                        name={resolveMaterialIcon(group.icon, 'category')}
                         size={16}
                         color={group.color || Colors.primaryDark}
                       />
                     </View>
                     <View style={styles.info}>
-                      <Text style={styles.name} numberOfLines={2}>{label}</Text>
+                      <Text style={styles.name} numberOfLines={2}>
+                        {label}
+                      </Text>
                       <Text style={styles.caption}>
                         {t('budgets.transactionCount', { count: group.transactions.length })}
                       </Text>
                     </View>
                     <Text style={[styles.amount, { color: typeColor }]}>
-                      {sign}{formatMoney(group.totalAmount, currency)}
+                      {sign}
+                      {formatMoney(group.totalAmount, currency)}
                     </Text>
                     <AnimatedChevron expanded={isOpen} size={20} color={theme.textSecondary} />
                   </TouchableOpacity>

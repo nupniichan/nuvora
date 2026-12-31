@@ -70,7 +70,7 @@ export const createGoalsManagerStyles = (theme: typeof Colors.light) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      backgroundColor: '#E8F5E9',
+      backgroundColor: Colors.incomeLight,
       paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: 8,
@@ -78,13 +78,13 @@ export const createGoalsManagerStyles = (theme: typeof Colors.light) =>
     completedText: {
       fontSize: 11,
       fontWeight: '700',
-      color: '#2E7D32',
+      color: Colors.income,
     },
     overdueBadge: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      backgroundColor: '#FFEBEE',
+      backgroundColor: Colors.expenseLight,
       paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: 8,
@@ -92,7 +92,7 @@ export const createGoalsManagerStyles = (theme: typeof Colors.light) =>
     overdueText: {
       fontSize: 11,
       fontWeight: '700',
-      color: '#C62828',
+      color: Colors.expense,
     },
     progressContainer: {
       height: 10,
@@ -227,7 +227,7 @@ export const createGoalsManagerStyles = (theme: typeof Colors.light) =>
       color: theme.textSecondary,
     },
     selectedTypeChipText: {
-      color: '#1A1C2E',
+      color: Colors.light.text,
       fontWeight: '700',
     },
     modalFooter: {

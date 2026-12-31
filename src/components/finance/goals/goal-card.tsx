@@ -1,21 +1,22 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Colors } from '@/constants/theme';
 import { FinancialGoalWithProgress } from '@/features/goals/financial-goals';
+import { useLocale } from '@/hooks/use-locale';
+import { useTheme } from '@/hooks/use-theme';
+import { useThemedStyles } from '@/hooks/use-themed-styles';
+import { resolveMaterialIcon } from '@/shared/material-icons';
 import { formatMoney } from '@/shared/money';
-import { GoalsManagerStyles } from '../goals-manager.styles';
+import { createGoalsManagerStyles } from '../goals-manager.styles';
 import { GOAL_TYPE_OPTIONS } from './goal-constants';
 
 export interface GoalCardProps {
   goal: FinancialGoalWithProgress;
   completingId: string | null;
-  locale: string;
-  theme: typeof Colors.light;
-  styles: GoalsManagerStyles;
-  t: (key: string, options?: any) => string;
   onComplete: (goal: FinancialGoalWithProgress) => void;
   onEdit: (goal: FinancialGoalWithProgress) => void;
   onDelete: (goal: FinancialGoalWithProgress) => void;
@@ -24,14 +25,15 @@ export interface GoalCardProps {
 export function GoalCard({
   goal,
   completingId,
-  locale,
-  theme,
-  styles,
-  t,
   onComplete,
   onEdit,
   onDelete,
 }: GoalCardProps) {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const { localeTag } = useLocale();
+  const styles = useThemedStyles(createGoalsManagerStyles);
+
   const isCompleted = goal.isCompleted;
   const isOverdue = goal.isOverdue;
 
@@ -45,7 +47,7 @@ export function GoalCard({
           ]}
         >
           <MaterialIcons
-            name={(goal.icon as any) || 'flag'}
+            name={resolveMaterialIcon(goal.icon, 'flag')}
             size={20}
             color="#FFFFFF"
           />
@@ -66,12 +68,12 @@ export function GoalCard({
 
         {isCompleted ? (
           <View style={styles.completedBadge}>
-            <MaterialIcons name="check-circle" size={14} color="#2E7D32" />
+            <MaterialIcons name="check-circle" size={14} color={Colors.income} />
             <Text style={styles.completedText}>{t('goals.completed')}</Text>
           </View>
         ) : isOverdue ? (
           <View style={styles.overdueBadge}>
-            <MaterialIcons name="error" size={14} color="#C62828" />
+            <MaterialIcons name="error" size={14} color={Colors.expense} />
             <Text style={styles.overdueText}>{t('goals.overdue')}</Text>
           </View>
         ) : null}
@@ -97,7 +99,7 @@ export function GoalCard({
             {t(isCompleted ? 'goals.amountUsed' : 'goals.availableBalance')}
           </Text>
           <Text style={styles.currentAmountText}>
-            {formatMoney(goal.current_amount, goal.currency, locale)}
+            {formatMoney(goal.current_amount, goal.currency, localeTag)}
           </Text>
         </View>
 
@@ -108,7 +110,7 @@ export function GoalCard({
         <View style={styles.alignRight}>
           <Text style={styles.statLabel}>{t('goals.target')}</Text>
           <Text style={styles.targetAmountText}>
-            {formatMoney(goal.target_amount, goal.currency, locale)}
+            {formatMoney(goal.target_amount, goal.currency, localeTag)}
           </Text>
         </View>
       </View>
@@ -117,10 +119,14 @@ export function GoalCard({
         <Text style={styles.balanceHelp}>
           {goal.canComplete
             ? t('goals.balanceAfterCompletion', {
-                amount: formatMoney(goal.current_amount - goal.target_amount, goal.currency, locale),
+                amount: formatMoney(
+                  goal.current_amount - goal.target_amount,
+                  goal.currency,
+                  localeTag
+                ),
               })
             : t('goals.amountNeeded', {
-                amount: formatMoney(goal.remainingAmount, goal.currency, locale),
+                amount: formatMoney(goal.remainingAmount, goal.currency, localeTag),
               })}
         </Text>
       )}
@@ -142,6 +148,7 @@ export function GoalCard({
             accessibilityRole="button"
             accessibilityLabel={t('goals.editTitle')}
             disabled={!!completingId}
+            hitSlop={6}
             style={styles.iconActionBtn}
             onPress={() => onEdit(goal)}
           >
@@ -151,6 +158,7 @@ export function GoalCard({
             accessibilityRole="button"
             accessibilityLabel={t('goals.deleteTitle')}
             disabled={!!completingId}
+            hitSlop={6}
             style={styles.iconActionBtn}
             onPress={() => onDelete(goal)}
           >
