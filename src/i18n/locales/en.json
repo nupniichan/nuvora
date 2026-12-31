@@ -183,7 +183,25 @@
     "fundOption": "{{name}} (Balance: {{balance}})",
     "insufficientFundAlert": "Insufficient balance in fund “{{name}}” (remaining: {{balance}}).",
     "insufficientWalletAlert": "Insufficient wallet balance to perform transaction.",
-    "tapToEdit": "Tap to edit this transaction"
+    "tapToEdit": "Tap to edit this transaction",
+    "searchPlaceholder": "Search note, category...",
+    "filter": "Filter",
+    "sort": "Sort",
+    "allMonths": "All",
+    "resetFilters": "Reset",
+    "filterType": "Type",
+    "filterCategory": "Category",
+    "filterFunds": "Funds",
+    "sortNewest": "Newest",
+    "sortOldest": "Oldest",
+    "sortAmountHigh": "Highest",
+    "sortAmountLow": "Lowest",
+    "noMatchingTransactions": "No matching transactions",
+    "noMatchingDescription": "Try adjusting your search or filters.",
+    "paginationSummary": "Showing {{start}}–{{end}} of {{total}} transactions",
+    "pageIndicator": "Page {{page}} / {{total}}",
+    "previousPage": "Previous",
+    "nextPage": "Next"
   },
   "budgets": {
     "title": "Budgets & Goals",
@@ -198,7 +216,6 @@
     "spent": "Spent",
     "remaining": "Remaining",
     "overLimit": "Over Limit",
-    "unlimited": "Unlimited",
     "budgetName": "Budget Name",
     "totalBudget": "Total Monthly Budget",
     "monthly": "Monthly",
@@ -222,11 +239,7 @@
     "remainingAmount": "{{amount}} left",
     "spentAmount": "Spent: {{amount}}",
     "limitAmount": "Limit: {{amount}} ({{percent}}%)",
-    "goalsSection": "Financial goals",
-    "seeAllCount": "See all ({{count}})",
-    "noGoals": "No goals yet. Start with a savings plan.",
     "createGoalNow": "Create a goal",
-    "goalTarget": "Target: {{amount}}",
     "monthlyPlanName": "{{month}}/{{year}} plan",
     "totalMonthlyLimit": "Monthly spending limit",
     "totalMonthlyLimitDescription": "Get notified when total spending exceeds this amount.",
@@ -397,7 +410,6 @@
       "Sa"
     ],
     "categoriesInMonth": "Categories in {{month}}",
-    "categoriesHint": "Tap a category to see its transactions.",
     "monthHint": "Tap a month to see its categories."
   },
   "charts": {
@@ -416,7 +428,6 @@
     "monthInProgress": "The current month is still in progress.",
     "noActivity": "No transactions in this period yet.",
     "categories": "categories",
-    "tapCategory": "Tap a category to see its transactions.",
     "loadError": "Could not load chart data",
     "allocation": "Spending allocation",
     "noDistribution": "No distribution data yet",
@@ -426,9 +437,6 @@
     "income": "Income",
     "expense": "Expenses",
     "net": "Monthly net balance",
-    "over": "Over",
-    "spent": "Spent",
-    "limit": "Limit",
     "trend": "Monthly spending trend",
     "highest": "Highest: {{amount}}"
   },
@@ -712,8 +720,6 @@
   },
   "categoryDetail": {
     "uncategorized": "Uncategorized",
-    "spentTotal": "Total spent",
-    "receivedTotal": "Total received",
     "empty": "No transactions this month",
     "openHint": "Tap to see transactions",
     "loadError": "Could not load transactions"

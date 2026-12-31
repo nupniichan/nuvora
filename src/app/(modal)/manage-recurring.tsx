@@ -8,13 +8,13 @@ import {
   KeyboardAvoidingView,
   Modal,
   ScrollView,
-  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppSwitch } from '@/components/ui/app-switch';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { CategoryPicker } from '@/components/ui/category-picker';
@@ -209,13 +209,11 @@ export default function ManageRecurringModal() {
                 </Text>
               </View>
               <View style={styles.ruleActions}>
-                <Switch
+                <AppSwitch
                   accessibilityLabel={rule.name}
                   value={isActive}
                   disabled={busyId !== null}
                   onValueChange={(value) => handleToggle(rule, value)}
-                  trackColor={{ false: Colors.light.backgroundElement, true: Colors.primaryDark }}
-                  thumbColor="#FFFFFF"
                 />
                 <Text style={styles.ruleStatus}>{t(isActive ? 'recurring.active' : 'recurring.paused')}</Text>
                 <TouchableOpacity

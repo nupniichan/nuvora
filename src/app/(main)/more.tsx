@@ -29,8 +29,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const FINANCE_LINKS = [
   { route: '/(modal)/manage-categories', label: 'settings.manageCategories', icon: 'category' },
   { route: '/(modal)/manage-budget', label: 'settings.spendingLimits', icon: 'tune' },
-  { route: '/(modal)/manage-funds', label: 'dashboard.myFunds', icon: 'savings' },
-  { route: '/(modal)/manage-goals', label: 'settings.manageGoals', icon: 'outlined-flag' },
   { route: '/(modal)/manage-recurring', label: 'recurring.title', icon: 'event-repeat' },
 ] as const;
 
@@ -100,7 +98,6 @@ export default function MoreScreen() {
 
         <CurrencySwitchCard />
 
-        { }
         <Card style={styles.sectionCard}>
           <Text style={styles.sectionHeader}>{t('settings.security')}</Text>
           <Button title={t('accountSecurity.changePassword')} variant="outline" onPress={() => router.push({ pathname: '/(modal)/account-security', params: { action: 'password' } })} />
@@ -182,7 +179,7 @@ export default function MoreScreen() {
           <View style={styles.cardDivider} />
 
           <TouchableOpacity style={styles.row} onPress={() => setShowTimezoneModal(true)}>
-            <View style={{ flex: 1, gap: 2 }}>
+            <View style={styles.timezoneInfo}>
               <Text style={styles.rowLabel}>{t('settings.timezone')}</Text>
               <Text style={styles.sectionDesc}>
                 {preferredGmt === SYSTEM_TIMEZONE_VALUE
@@ -199,7 +196,7 @@ export default function MoreScreen() {
                   ? t('settings.systemDefaultTimezone')
                   : preferredGmt}
               </Text>
-              <MaterialIcons name="chevron-right" size={18} color={Colors.light.textSecondary} />
+              <MaterialIcons name="chevron-right" size={18} color={theme.textSecondary} />
             </View>
           </TouchableOpacity>
         </Card>
@@ -209,7 +206,7 @@ export default function MoreScreen() {
         {/* About Card */}
         <Card variant="flat" style={styles.aboutCard}>
           <Text style={styles.appTitle}>Nuvora</Text>
-          <Text style={styles.appVersion}>1.1.0 · {t('settings.localFirstTagline')}</Text>
+          <Text style={styles.appVersion}>1.2.0 · {t('settings.localFirstTagline')}</Text>
           <Text style={styles.appDesc}>{t('settings.privacyDescription')}</Text>
         </Card>
 

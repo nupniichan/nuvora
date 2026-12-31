@@ -143,7 +143,7 @@ export function NetWorthCard({
 
           <TouchableOpacity
             style={styles.balanceSplitItem}
-            onPress={() => router.push('/(modal)/manage-funds' as any)}
+            onPress={() => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'funds' } })}
             accessibilityRole="button"
             activeOpacity={0.75}
           >

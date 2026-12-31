@@ -38,24 +38,6 @@ export async function getAllCategories(type?: CategoryType): Promise<CategoryWit
   }));
 }
 
-export async function getCategoryById(id: string): Promise<CategoryWithGroup | null> {
-  const db = getDatabase();
-  const row = await db.getFirstAsync<CategoryWithGroup>(
-    `SELECT c.*, cg.name as group_name, cg.type as group_type
-     FROM categories c
-     JOIN category_groups cg ON cg.id = c.group_id
-     WHERE c.id = ?;`,
-    [id]
-  );
-  if (!row) return null;
-  const language = getCurrentLanguage();
-  return {
-    ...row,
-    name: localizeStarterCategoryName(row.name, language),
-    group_name: localizeStarterGroupName(row.group_name, language),
-  };
-}
-
 export async function getAllCategoryGroups(type?: CategoryType): Promise<CategoryGroupRow[]> {
   const db = getDatabase();
   let sql = `SELECT * FROM category_groups`;
@@ -231,26 +213,6 @@ export async function deleteCategory(id: string): Promise<boolean> {
   await db.runAsync(`DELETE FROM budget_allocations WHERE category_id = ?;`, [id]);
   await db.runAsync(`DELETE FROM categories WHERE id = ?;`, [id]);
   return true;
-}
-
-export async function mergeCategoryInto(sourceId: string, targetId: string): Promise<void> {
-  const db = getDatabase();
-  await db.withTransactionAsync(async () => {
-
-    await db.runAsync(`UPDATE transactions SET category_id = ? WHERE category_id = ?;`, [
-      targetId,
-      sourceId,
-    ]);
-
-    await db.runAsync(`UPDATE recurring_rules SET category_id = ? WHERE category_id = ?;`, [
-      targetId,
-      sourceId,
-    ]);
-
-    await db.runAsync(`DELETE FROM budget_allocations WHERE category_id = ?;`, [sourceId]);
-
-    await db.runAsync(`DELETE FROM categories WHERE id = ?;`, [sourceId]);
-  });
 }
 
 export async function archiveCategoryGroup(id: string): Promise<void> {

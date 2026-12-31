@@ -21,24 +21,28 @@ export function DashboardQuickActions({
 
   const actions = [
     {
+      key: 'funds',
       icon: 'savings' as const,
       label: t('funds.shortcut', { defaultValue: 'Quỹ tiết kiệm' }),
-      route: '/(modal)/manage-funds',
+      onPress: () => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'funds' } }),
     },
     {
+      key: 'limits',
       icon: 'tune' as const,
       label: t('monthlyLimit.shortcut', { defaultValue: 'Hạn mức' }),
-      route: '/(modal)/manage-budget',
+      onPress: () => router.push('/(modal)/manage-budget'),
     },
     {
+      key: 'goals',
       icon: 'outlined-flag' as const,
       label: t('goals.shortcut', { defaultValue: 'Mục tiêu' }),
-      route: '/(modal)/manage-goals',
+      onPress: () => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'goals' } }),
     },
     {
+      key: 'recurring',
       icon: 'event-repeat' as const,
       label: t('dashboard.recurringShortcut', { defaultValue: 'Định kỳ' }),
-      route: '/(modal)/manage-recurring',
+      onPress: () => router.push('/(modal)/manage-recurring'),
     },
   ] as const;
 
@@ -46,10 +50,10 @@ export function DashboardQuickActions({
     <View style={styles.shortcuts}>
       {actions.map((action) => (
         <TouchableOpacity
-          key={action.route}
+          key={action.key}
           accessibilityRole="button"
           style={styles.shortcut}
-          onPress={() => router.push(action.route as any)}
+          onPress={action.onPress}
           activeOpacity={0.75}
         >
           <View

@@ -1,36 +1,21 @@
-import { Colors } from '@/constants/theme';
+import { Colors, MaxContentWidth } from '@/constants/theme';
 import { StyleSheet } from 'react-native';
 
-export const createManageGoalsStyles = (theme: typeof Colors.light) =>
+export const createGoalsManagerStyles = (theme: typeof Colors.light) =>
   StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: theme.background,
-    },
     keyboardAvoid: {
       flex: 1,
-    },
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 14,
-      borderBottomWidth: 1,
-      borderBottomColor: theme.border,
-    },
-    title: {
-      fontSize: 20,
-      fontWeight: '800',
-      color: theme.text,
     },
     closeBtn: {
       padding: 6,
     },
     content: {
+      width: '100%',
+      maxWidth: MaxContentWidth,
+      alignSelf: 'center',
       padding: 20,
       gap: 16,
+      paddingBottom: 40,
     },
     emptyCard: {
       alignItems: 'center',
@@ -48,6 +33,9 @@ export const createManageGoalsStyles = (theme: typeof Colors.light) =>
       color: theme.textSecondary,
       textAlign: 'center',
       lineHeight: 18,
+    },
+    emptyActionBtn: {
+      marginTop: 8,
     },
     goalCard: {
       padding: 16,
@@ -150,7 +138,17 @@ export const createManageGoalsStyles = (theme: typeof Colors.light) =>
       fontWeight: '800',
       color: Colors.primaryDark,
     },
-    completeButton: { flex: 1 },
+    completeButton: {
+      minHeight: 36,
+      paddingVertical: 6,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      marginRight: 'auto',
+    },
+    completeButtonText: {
+      fontSize: 13,
+      fontWeight: '700',
+    },
     balanceHelp: { fontSize: 12, lineHeight: 18, color: theme.textSecondary },
     goalActions: {
       flexDirection: 'row',
@@ -240,4 +238,4 @@ export const createManageGoalsStyles = (theme: typeof Colors.light) =>
     },
   });
 
-export type ManageGoalsStyles = ReturnType<typeof createManageGoalsStyles>;
+export type GoalsManagerStyles = ReturnType<typeof createGoalsManagerStyles>;

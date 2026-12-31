@@ -4,8 +4,3 @@ export function validatePassword(password: string): { isValid: boolean; errorKey
   }
   return { isValid: true };
 }
-
-export function isValidAmount(amountStr: string): boolean {
-  const num = Number(amountStr.replace(/,/g, '.'));
-  return !isNaN(num) && num > 0;
-}

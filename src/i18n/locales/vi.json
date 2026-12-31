@@ -183,7 +183,25 @@
     "fundOption": "{{name}} (Số dư: {{balance}})",
     "insufficientFundAlert": "Số dư trong quỹ “{{name}}” không đủ để chi tiêu khoản này (còn {{balance}}).",
     "insufficientWalletAlert": "Số dư trong ví không đủ để thực hiện giao dịch.",
-    "tapToEdit": "Chạm để sửa giao dịch"
+    "tapToEdit": "Chạm để sửa giao dịch",
+    "searchPlaceholder": "Tìm ghi chú, danh mục...",
+    "filter": "Lọc",
+    "sort": "Sắp xếp",
+    "allMonths": "Tất cả",
+    "resetFilters": "Đặt lại",
+    "filterType": "Loại",
+    "filterCategory": "Danh mục",
+    "filterFunds": "Quỹ",
+    "sortNewest": "Mới nhất",
+    "sortOldest": "Cũ nhất",
+    "sortAmountHigh": "Cao nhất",
+    "sortAmountLow": "Thấp nhất",
+    "noMatchingTransactions": "Không tìm thấy giao dịch phù hợp",
+    "noMatchingDescription": "Thử thay đổi từ khóa hoặc bộ lọc.",
+    "paginationSummary": "Hiển thị {{start}}–{{end}} / {{total}} giao dịch",
+    "pageIndicator": "Trang {{page}} / {{total}}",
+    "previousPage": "Trước",
+    "nextPage": "Sau"
   },
   "budgets": {
     "title": "Ngân sách & Mục tiêu",
@@ -198,7 +216,6 @@
     "spent": "Đã chi",
     "remaining": "Còn lại",
     "overLimit": "Vượt hạn mức",
-    "unlimited": "Không giới hạn",
     "budgetName": "Tên ngân sách",
     "totalBudget": "Hạn mức tổng tháng",
     "monthly": "Hàng tháng",
@@ -222,11 +239,7 @@
     "remainingAmount": "Còn {{amount}}",
     "spentAmount": "Đã chi: {{amount}}",
     "limitAmount": "Hạn mức: {{amount}} ({{percent}}%)",
-    "goalsSection": "Mục tiêu tài chính",
-    "seeAllCount": "Xem tất cả ({{count}})",
-    "noGoals": "Chưa có mục tiêu. Hãy bắt đầu với một kế hoạch nhất định.",
     "createGoalNow": "Tạo mục tiêu",
-    "goalTarget": "Mục tiêu: {{amount}}",
     "monthlyPlanName": "Kế hoạch tháng {{month}}/{{year}}",
     "totalMonthlyLimit": "Hạn mức chi tiêu tháng",
     "totalMonthlyLimitDescription": "Nhận cảnh báo khi tổng chi tiêu vượt mức này.",
@@ -397,7 +410,6 @@
       "T7"
     ],
     "categoriesInMonth": "Danh mục trong {{month}}",
-    "categoriesHint": "Chạm vào danh mục để xem từng giao dịch.",
     "monthHint": "Chạm vào một tháng để xem danh mục của tháng đó."
   },
   "charts": {
@@ -416,7 +428,6 @@
     "monthInProgress": "Tháng hiện tại chưa kết thúc.",
     "noActivity": "Chưa có giao dịch trong khoảng thời gian này.",
     "categories": "danh mục",
-    "tapCategory": "Chạm vào danh mục để xem từng giao dịch.",
     "loadError": "Chưa tải được dữ liệu biểu đồ",
     "allocation": "Phân bổ chi tiêu",
     "noDistribution": "Chưa có dữ liệu phân bổ",
@@ -426,9 +437,6 @@
     "income": "Thu nhập",
     "expense": "Chi tiêu",
     "net": "Số dư ròng tháng",
-    "over": "Vượt",
-    "spent": "Đã chi",
-    "limit": "Hạn mức",
     "trend": "Xu hướng chi tiêu trong tháng",
     "highest": "Cao nhất: {{amount}}"
   },
@@ -712,8 +720,6 @@
   },
   "categoryDetail": {
     "uncategorized": "Chưa phân loại",
-    "spentTotal": "Tổng đã chi",
-    "receivedTotal": "Tổng đã thu",
     "empty": "Không có giao dịch nào trong tháng này",
     "openHint": "Chạm để xem các giao dịch",
     "loadError": "Chưa tải được giao dịch"

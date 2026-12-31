@@ -118,15 +118,6 @@ export async function createBudget(data: {
   return created;
 }
 
-export async function setMonthlyBudgetTotal(budgetId: string, total: number | null): Promise<void> {
-  const db = getDatabase();
-  const now = new Date().toISOString();
-  await db.runAsync(
-    `UPDATE budgets SET total_budget = ?, updated_at = ? WHERE id = ?;`,
-    [total, now, budgetId]
-  );
-}
-
 export async function setCategorySpendingLimit(
   budgetId: string,
   categoryId: string,

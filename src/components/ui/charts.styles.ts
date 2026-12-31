@@ -19,11 +19,6 @@ export const createChartsStyles = (theme: typeof Colors.light) =>
     fontWeight: '700',
     color: theme.text,
   },
-  chartSubtitle: {
-    fontSize: 12,
-    color: theme.textSecondary,
-    fontWeight: '500',
-  },
   chartTotalValue: {
     fontSize: 16,
     fontWeight: '800',
@@ -47,6 +42,8 @@ export const createChartsStyles = (theme: typeof Colors.light) =>
   breakdownItem: {
     borderRadius: 12,
     overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: 'transparent',
   },
   breakdownItemExpanded: {
     backgroundColor: theme.backgroundSelected,
@@ -71,6 +68,8 @@ export const createChartsStyles = (theme: typeof Colors.light) =>
   donutCenter: { pointerEvents: 'none', position: 'absolute', top: 52, left: 52, width: 104, height: 104, alignItems: 'center', justifyContent: 'center', gap: 4 },
   donutValue: { fontSize: 32, fontWeight: '800', color: Colors.primaryStrong },
   donutLabel: { fontSize: 12, lineHeight: 17, color: theme.textSecondary, textAlign: 'center' },
+  donutSelectedValue: { fontSize: 26, fontWeight: '800' },
+  donutSelectedLabel: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: theme.text, textAlign: 'center' },
   breakdownLeft: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -90,6 +89,9 @@ export const createChartsStyles = (theme: typeof Colors.light) =>
     color: theme.text,
     flex: 1,
   },
+  legendNameHighlighted: {
+    fontWeight: '700',
+  },
   breakdownRight: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -106,10 +108,12 @@ export const createChartsStyles = (theme: typeof Colors.light) =>
     borderRadius: 6,
     minWidth: 38,
     alignItems: 'center',
+    backgroundColor: theme.backgroundElement,
   },
   pctText: {
     fontSize: 12,
     fontWeight: '700',
+    color: theme.textSecondary,
   },
   savingsBadge: {
     flexDirection: 'row',
@@ -166,63 +170,6 @@ export const createChartsStyles = (theme: typeof Colors.light) =>
   netValue: {
     fontSize: 16,
     fontWeight: '800',
-  },
-  gaugeContainer: {
-    padding: 12,
-    backgroundColor: theme.backgroundElement,
-    borderRadius: 12,
-    gap: 8,
-  },
-  gaugeHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  gaugeTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  gaugeIconBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  gaugeName: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: theme.text,
-    flex: 1,
-  },
-  gaugePercent: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  gaugeTrack: {
-    height: 8,
-    backgroundColor: theme.surface,
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  gaugeFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  gaugeFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  gaugeDetail: {
-    fontSize: 12,
-    color: theme.textSecondary,
-  },
-  gaugeBold: {
-    fontWeight: '700',
-    color: theme.text,
   },
 });
 

@@ -222,11 +222,6 @@ export const createBudgetsStyles = (theme: typeof Colors.light) =>
       fontSize: 15,
       fontWeight: '800',
     },
-    seeAllLink: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: Colors.primaryDark,
-    },
     emptyCategoryCard: {
       padding: 16,
       alignItems: 'center',
@@ -237,11 +232,23 @@ export const createBudgetsStyles = (theme: typeof Colors.light) =>
       color: theme.textSecondary,
       textAlign: 'center',
     },
-    addGoalInlineBtn: {
-      marginTop: 4,
-    },
     catCard: {
       padding: 12,
+    },
+    catCardExpanded: {
+      backgroundColor: theme.backgroundSelected,
+    },
+    catExpandedContent: {
+      marginTop: 10,
+      paddingTop: 4,
+      paddingLeft: 12,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: theme.border,
+    },
+    expandedEmptyText: {
+      fontSize: 12,
+      color: theme.textSecondary,
+      paddingVertical: 10,
     },
     catRow: {
       flexDirection: 'row',
@@ -310,61 +317,6 @@ export const createBudgetsStyles = (theme: typeof Colors.light) =>
       fontSize: 11,
       fontWeight: '600',
       color: theme.text,
-    },
-    catNoLimit: {
-      fontSize: 11,
-      color: theme.textSecondary,
-      fontStyle: 'italic',
-    },
-    goalMiniCard: {
-      padding: 12,
-      gap: 8,
-    },
-    goalMiniHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-    },
-    goalMiniIcon: {
-      width: 30,
-      height: 30,
-      borderRadius: 8,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    goalMiniName: {
-      flex: 1,
-      fontSize: 14,
-      fontWeight: '700',
-      color: theme.text,
-    },
-    goalMiniPct: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: Colors.primaryDark,
-    },
-    goalMiniTrack: {
-      height: 6,
-      borderRadius: 3,
-      backgroundColor: theme.backgroundElement,
-      overflow: 'hidden',
-    },
-    goalMiniFill: {
-      height: '100%',
-      borderRadius: 3,
-    },
-    goalMiniAmounts: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-    },
-    goalMiniCurrent: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: theme.text,
-    },
-    goalMiniTarget: {
-      fontSize: 12,
-      color: theme.textSecondary,
     },
   });
 

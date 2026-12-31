@@ -1,7 +1,7 @@
 {
   "name": "nuvora",
   "main": "expo-router/entry",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "expo": "~57.0.19",

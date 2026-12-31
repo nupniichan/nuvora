@@ -432,7 +432,7 @@ export default function DashboardScreen() {
               <Text style={styles.sectionTitle}>{t('dashboard.myFunds')}</Text>
               <Text style={styles.sectionSubtitle}>{t('funds.fundsCount', { count: funds.length })}</Text>
             </View>
-            <TouchableOpacity onPress={() => router.push('/(modal)/manage-funds' as any)}>
+            <TouchableOpacity onPress={() => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'funds' } })}>
               <Text style={styles.seeAll}>{t('dashboard.details')} →</Text>
             </TouchableOpacity>
           </View>
@@ -441,7 +441,7 @@ export default function DashboardScreen() {
             <TouchableOpacity
               accessibilityRole="button"
               activeOpacity={0.85}
-              onPress={() => router.push('/(modal)/manage-funds' as any)}
+              onPress={() => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'funds' } })}
             >
               <Card variant="flat" style={styles.fundPrompt}>
                 <View style={styles.fundPromptIcon}>
@@ -463,7 +463,7 @@ export default function DashboardScreen() {
                   <TouchableOpacity
                     key={fund.id}
                     activeOpacity={0.85}
-                    onPress={() => router.push('/(modal)/manage-funds' as any)}
+                    onPress={() => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'funds' } })}
                   >
                     <Card style={styles.dashFundCard}>
                       <View style={styles.dashFundTop}>
@@ -492,7 +492,7 @@ export default function DashboardScreen() {
         </View>
 
         {activeGoals.length === 0 ? (
-          <TouchableOpacity accessibilityRole="button" activeOpacity={0.85} onPress={() => router.push('/(modal)/manage-goals')}>
+          <TouchableOpacity accessibilityRole="button" activeOpacity={0.85} onPress={() => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'goals' } })}>
             <Card variant="flat" style={styles.goalPrompt}>
               <View style={styles.goalPromptIcon}><MaterialIcons name="savings" size={28} color={Colors.primaryStrong} /></View>
               <View style={styles.goalDashInfo}>
@@ -506,7 +506,7 @@ export default function DashboardScreen() {
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>{t('dashboard.goals')}</Text>
-              <TouchableOpacity onPress={() => router.push('/(modal)/manage-goals')}>
+              <TouchableOpacity onPress={() => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'goals' } })}>
                 <Text style={styles.seeAll}>{t('dashboard.seeAll')} →</Text>
               </TouchableOpacity>
             </View>
@@ -515,7 +515,7 @@ export default function DashboardScreen() {
               <TouchableOpacity
                 key={goal.id}
                 activeOpacity={0.8}
-                onPress={() => router.push('/(modal)/manage-goals')}
+                onPress={() => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'goals' } })}
               >
                 <Card style={styles.goalDashCard}>
                   <View style={styles.goalDashRow}>
@@ -587,7 +587,7 @@ export default function DashboardScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>{t('dashboard.recentTransactions')}</Text>
-            <TouchableOpacity onPress={() => router.push('/(main)/transactions')}>
+            <TouchableOpacity onPress={() => router.navigate({ pathname: '/(main)/transactions', params: { tab: 'transactions' } })}>
               <Text style={styles.seeAll}>{t('dashboard.seeAll')} →</Text>
             </TouchableOpacity>
           </View>

@@ -4,7 +4,6 @@ import {
   AccountRow,
   TransactionRow,
   FinancialGoalRow,
-  GoalContributionRow,
   GoalStatus,
   GoalType,
 } from '@/database/types';
@@ -250,14 +249,6 @@ export async function updateGoal(
     params.push(id);
     await db.runAsync(`UPDATE financial_goals SET ${updates.join(', ')} WHERE id = ?;`, params);
   });
-}
-
-export async function getGoalContributions(goalId: string): Promise<GoalContributionRow[]> {
-  const db = getDatabase();
-  return await db.getAllAsync<GoalContributionRow>(
-    `SELECT * FROM goal_contributions WHERE goal_id = ? ORDER BY date DESC, created_at DESC;`,
-    [goalId]
-  );
 }
 
 export async function deleteGoal(id: string): Promise<void> {

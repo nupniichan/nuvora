@@ -8,13 +8,13 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   ScrollView,
-  Switch,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppSwitch } from '@/components/ui/app-switch';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { MoneyInput } from '@/components/ui/money-input';
@@ -47,7 +47,7 @@ export default function ManageBudgetModal() {
   const styles = createManageBudgetStyles(theme);
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage === 'en' ? 'en-US' : 'vi-VN';
-  const closeModal = useSafeBack('/(main)/budgets');
+  const closeModal = useSafeBack('/(main)/more');
   const params = useLocalSearchParams<{ year?: string; month?: string }>();
   const [selectedMonth, setSelectedMonth] = useState(() => {
     const now = new Date();
@@ -245,12 +245,10 @@ export default function ManageBudgetModal() {
               <Text style={styles.toggleTitle}>{t('budgets.totalMonthlyLimit')}</Text>
               <Text style={styles.toggleDesc}>{t('budgets.totalMonthlyLimitDescription')}</Text>
             </View>
-            <Switch
+            <AppSwitch
               value={totalBudgetEnabled}
               onValueChange={value => { setTotalBudgetEnabled(value); setDirty(true); }}
               disabled={monthLoading || loading}
-              trackColor={{ false: Colors.light.backgroundElement, true: Colors.primaryDark }}
-              thumbColor="#FFFFFF"
             />
           </View>
 
@@ -311,11 +309,9 @@ export default function ManageBudgetModal() {
                   <Text style={styles.catGroup}>{categoryLimitItem.groupName}</Text>
                 </View>
 
-                <Switch
+                <AppSwitch
                   value={categoryLimitItem.isEnabled}
                   onValueChange={(val) => handleToggleLimit(index, val)}
-                  trackColor={{ false: Colors.light.backgroundElement, true: Colors.primaryDark }}
-                  thumbColor="#FFFFFF"
                 />
               </View>
 

@@ -10,7 +10,14 @@ export function getActiveMainTab(segments: readonly string[]): MainTab | null {
   }
   if (group === '(modal)') {
     if (screen === 'add-transaction') return 'transactions';
-    if (screen === 'manage-categories' || screen === 'backup-restore' || screen === 'account-security') return 'more';
+    if (
+      screen === 'manage-budget' ||
+      screen === 'manage-categories' ||
+      screen === 'backup-restore' ||
+      screen === 'account-security'
+    ) {
+      return 'more';
+    }
     return 'budgets';
   }
   return null;

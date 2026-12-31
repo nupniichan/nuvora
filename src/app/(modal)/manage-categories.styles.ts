@@ -37,9 +37,6 @@ export const createManageCategoriesStyles = (theme: typeof Colors.light) =>
     actionBtnHalf: {
       flex: 1,
     },
-    addGroupBtn: {
-      alignSelf: 'flex-start',
-    },
     groupCard: {
       padding: 16,
       gap: 12,

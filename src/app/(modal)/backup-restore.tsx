@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-    Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -14,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppSwitch } from '@/components/ui/app-switch';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -386,11 +386,9 @@ export default function BackupRestoreModal() {
                   <MaterialIcons name="alarm" size={20} color={Colors.primaryStrong} />
                   <Text style={styles.reminderTitle}>{t('backup.reminderTitle')}</Text>
                 </View>
-                <Switch
+                <AppSwitch
                   value={reminderEnabled}
                   onValueChange={handleToggleReminder}
-                  trackColor={{ false: Colors.light.border, true: Colors.primary }}
-                  thumbColor={reminderEnabled ? Colors.primaryDark : '#f4f3f4'}
                 />
               </View>
 
@@ -480,11 +478,9 @@ export default function BackupRestoreModal() {
               {targetFolderName && (
                 <View style={styles.autoSaveRow}>
                   <Text style={styles.autoSaveText}>{t('backup.autoSaveToggle')}</Text>
-                  <Switch
+                  <AppSwitch
                     value={autoSaveToFolder}
                     onValueChange={handleToggleAutoSave}
-                    trackColor={{ false: Colors.light.border, true: Colors.primary }}
-                    thumbColor={autoSaveToFolder ? Colors.primaryDark : '#f4f3f4'}
                   />
                 </View>
               )}

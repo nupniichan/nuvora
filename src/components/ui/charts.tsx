@@ -1,14 +1,15 @@
-import { useTheme } from '@/hooks/use-theme';
-import { createChartsStyles } from './charts.styles';
 import { MaterialIcons } from '@expo/vector-icons';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
-import Svg, { Circle, G } from 'react-native-svg';
 
 import { Card } from '@/components/ui/card';
+import { AnimatedChevron, CollapsibleSection } from '@/components/ui/collapsible-section';
+import { DonutRing } from '@/components/ui/donut-ring';
 import { Colors } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { formatMoney } from '@/shared/money';
+import { createChartsStyles } from './charts.styles';
 
 export interface CategoryBreakdownItem {
   id: string;
@@ -51,18 +52,19 @@ export function CategoryBreakdownChart({
   const activeItems = items
     .filter((i) => i.amount > 0)
     .sort((a, b) => b.amount - a.amount);
-  const circumference = 2 * Math.PI * 76;
-  const segments = activeItems.reduce<{ item: CategoryBreakdownItem; length: number; offset: number }[]>((result, item) => {
-    const previous = result[result.length - 1];
-    return [...result, { item, length: item.amount / safeTotal * circumference, offset: previous ? previous.offset + previous.length : 0 }];
-  }, []);
+  const selectedId = expandedCategoryId ?? null;
+  const selectedItem = selectedId
+    ? activeItems.find((i) => i.id === selectedId) ?? null
+    : null;
 
   if (activeItems.length === 0 || safeTotal <= 0) {
     return (
       <Card style={styles.chartCard}>
         <Text style={styles.chartTitle}>{resolvedTitle}</Text>
         <View style={styles.emptyChartContainer}>
-          <View style={styles.emptyChartIcon}><MaterialIcons name="pie-chart-outline" size={36} color={Colors.primaryStrong} /></View>
+          <View style={styles.emptyChartIcon}>
+            <MaterialIcons name="pie-chart-outline" size={36} color={Colors.primaryStrong} />
+          </View>
           <Text style={styles.emptyChartText}>{resolvedEmptyMessage}</Text>
         </View>
       </Card>
@@ -76,32 +78,34 @@ export function CategoryBreakdownChart({
         <Text style={styles.chartTotalValue}>{formatMoney(safeTotal, currency)}</Text>
       </View>
 
-      <View style={styles.donut} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Svg width={208} height={208} viewBox="0 0 208 208">
-          <Circle cx={104} cy={104} r={76} fill="none" stroke={Colors.light.backgroundElement} strokeWidth={26} />
-          <G transform="rotate(-90 104 104)">
-            {segments.map(({ item, length, offset }) => {
-              return <Circle key={item.id} cx={104} cy={104} r={76} fill="none" stroke={item.color || Colors.primaryDark} strokeWidth={26} strokeDasharray={[length, circumference]} strokeDashoffset={-offset} />;
-            })}
-          </G>
-        </Svg>
-        <View style={styles.donutCenter}>
-          <Text style={styles.donutValue}>{activeItems.length}</Text>
-          <Text style={styles.donutLabel} numberOfLines={2}>{t('charts.categories')}</Text>
-        </View>
-      </View>
-      <Text style={styles.chartSubtitle}>{t('charts.tapCategory')}</Text>
+      <DonutRing
+        items={activeItems}
+        totalAmount={safeTotal}
+        selectedItem={selectedItem}
+        categoriesLabel={t('charts.categories')}
+        trackColor={theme.backgroundElement}
+        styles={styles}
+        onSelectItem={(selected) => {
+          const match = activeItems.find((item) => item.id === selected.id);
+          if (match) onSelectCategory(match);
+        }}
+      />
 
       <View style={styles.breakdownList}>
         {activeItems.map((item) => {
           const pct = Math.round((item.amount / safeTotal) * 100);
           const itemColor = item.color || Colors.primaryDark;
-          const isExpanded = isExpandable && expandedCategoryId === item.id;
+          const isHighlighted = selectedId === item.id;
+          const isExpanded = isExpandable && isHighlighted;
 
           return (
             <View
               key={item.id}
-              style={[styles.breakdownItem, isExpanded && styles.breakdownItemExpanded]}
+              style={[
+                styles.breakdownItem,
+                isHighlighted && styles.breakdownItemExpanded,
+                isHighlighted && { borderColor: itemColor },
+              ]}
             >
               <TouchableOpacity
                 accessibilityRole="button"
@@ -118,28 +122,42 @@ export function CategoryBreakdownChart({
                       <MaterialIcons name={item.icon as any} size={12} color="#FFFFFF" />
                     ) : null}
                   </View>
-                  <Text style={styles.legendName} numberOfLines={1}>
+                  <Text
+                    style={[
+                      styles.legendName,
+                      isHighlighted && styles.legendNameHighlighted,
+                    ]}
+                    numberOfLines={1}
+                  >
                     {item.name}
                   </Text>
                 </View>
 
                 <View style={styles.breakdownRight}>
                   <Text style={styles.legendAmount}>{formatMoney(item.amount, currency)}</Text>
-                  <View style={[styles.pctBadge, { backgroundColor: Colors.light.backgroundElement }]}>
-                    <Text style={[styles.pctText, { color: Colors.light.textSecondary }]}>{pct}%</Text>
+                  <View style={styles.pctBadge}>
+                    <Text style={styles.pctText}>{pct}%</Text>
                   </View>
-                  <MaterialIcons
-                    name={isExpandable ? (isExpanded ? 'expand-less' : 'expand-more') : 'chevron-right'}
-                    size={18}
-                    color={theme.textSecondary}
-                  />
+                  {isExpandable ? (
+                    <AnimatedChevron
+                      expanded={isExpanded}
+                      size={18}
+                      color={theme.textSecondary}
+                    />
+                  ) : (
+                    <MaterialIcons
+                      name="chevron-right"
+                      size={18}
+                      color={theme.textSecondary}
+                    />
+                  )}
                 </View>
               </TouchableOpacity>
 
-              {isExpanded && (
-                <View style={styles.expandedContent}>
+              {isExpandable && (
+                <CollapsibleSection isOpen={isExpanded} style={styles.expandedContent}>
                   {renderExpandedContent?.(item)}
-                </View>
+                </CollapsibleSection>
               )}
             </View>
           );
@@ -178,7 +196,7 @@ export function CashflowComparisonChart({
         <View
           style={[
             styles.savingsBadge,
-            { backgroundColor: savingsRate >= 0 ? Colors.light.backgroundElement : Colors.expenseLight },
+            { backgroundColor: savingsRate >= 0 ? theme.backgroundElement : Colors.expenseLight },
           ]}
         >
           <MaterialIcons
@@ -244,84 +262,5 @@ export function CashflowComparisonChart({
         </Text>
       </View>
     </Card>
-  );
-}
-
-export interface SpendingLimitGaugeProps {
-  categoryName: string;
-  categoryIcon?: string | null;
-  categoryColor?: string | null;
-  spentAmount: number;
-  limitAmount: number;
-  currency: string;
-}
-
-export function SpendingLimitGauge({
-  categoryName,
-  categoryIcon,
-  categoryColor,
-  spentAmount,
-  limitAmount,
-  currency,
-}: SpendingLimitGaugeProps) {
-  const theme = useTheme();
-  const styles = createChartsStyles(theme);
-  const { t } = useTranslation();
-  const percent = limitAmount > 0 ? Math.round((spentAmount / limitAmount) * 100) : 0;
-  const isOverLimit = spentAmount > limitAmount;
-
-  let statusColor: string = Colors.primaryDark;
-  if (percent >= 100) {
-    statusColor = Colors.expense;
-  } else if (percent >= 80) {
-    statusColor = Colors.warning;
-  }
-
-  const barWidth = Math.min(100, percent);
-
-  return (
-    <View style={styles.gaugeContainer}>
-      <View style={styles.gaugeHeader}>
-        <View style={styles.gaugeTitleRow}>
-          <View
-            style={[
-              styles.gaugeIconBadge,
-              { backgroundColor: Colors.light.backgroundElement },
-            ]}
-          >
-            <MaterialIcons
-              name={(categoryIcon as any) || 'category'}
-              size={14}
-              color={categoryColor || Colors.primaryDark}
-            />
-          </View>
-          <Text style={styles.gaugeName} numberOfLines={1}>
-            {categoryName}
-          </Text>
-        </View>
-
-        <Text style={[styles.gaugePercent, { color: statusColor }]}>
-          {percent}% {isOverLimit ? `(${t('charts.over')})` : ''}
-        </Text>
-      </View>
-
-      <View style={styles.gaugeTrack}>
-        <View
-          style={[
-            styles.gaugeFill,
-            { width: `${barWidth}%`, backgroundColor: statusColor },
-          ]}
-        />
-      </View>
-
-      <View style={styles.gaugeFooter}>
-        <Text style={styles.gaugeDetail}>
-          {t('charts.spent')}: <Text style={styles.gaugeBold}>{formatMoney(spentAmount, currency)}</Text>
-        </Text>
-        <Text style={styles.gaugeDetail}>
-          {t('charts.limit')}: <Text style={styles.gaugeBold}>{formatMoney(limitAmount, currency)}</Text>
-        </Text>
-      </View>
-    </View>
   );
 }

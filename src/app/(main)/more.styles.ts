@@ -89,6 +89,10 @@ export const createMoreStyles = (theme: typeof Colors.light) =>
       alignItems: 'center',
       gap: 6,
     },
+    timezoneInfo: {
+      flex: 1,
+      gap: 2,
+    },
     lockBtn: {
       marginTop: 6,
     },

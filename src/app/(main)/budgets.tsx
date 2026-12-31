@@ -14,8 +14,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FinancialCalendar } from '@/components/ui/financial-calendar';
 import { Card } from '@/components/ui/card';
 import { MonthlyLimitCard } from '@/components/ui/monthly-limit-card';
+import { useTransactionEditor } from '@/components/ui/transaction-edit-modal';
+import { TransactionRows } from '@/components/ui/transaction-rows';
 import { getDefaultAccount } from '@/features/accounts/account-queries';
-import { EmptyState } from '@/components/ui/empty-state';
 import { DailyExpenseChart, MonthlyCashflowChart } from '@/components/ui/insight-charts';
 import {
   CashflowComparisonChart,
@@ -26,17 +27,15 @@ import {
   getMonthlySnapshot,
   MonthlySnapshot,
 } from '@/features/budgets/budget-queries';
-import {
-  FinancialGoalWithProgress,
-  getAllGoals,
-} from '@/features/goals/financial-goals';
-import { formatMoney } from '@/shared/money';
-import { getCategoryLabel } from '@/features/insights/category-transactions';
+import { CalendarTransaction, getCalendarMonthData } from '@/features/insights/calendar-data';
+import { getCategoryLabel, groupTransactionsByCategory } from '@/features/insights/category-transactions';
 import { getSpendingHistory, SpendingHistory } from '@/features/insights/insight-data';
+import { formatDateDisplay } from '@/shared/date-utils';
+import { formatMoney } from '@/shared/money';
 
-import { useOpenCategory } from '@/hooks/use-open-category';
 import { useTheme } from '@/hooks/use-theme';
 import { createBudgetsStyles } from './budgets.styles';
+import { StatisticsCategorySections } from './components/statistics-category-sections';
 
 export default function BudgetsScreen() {
   const { t, i18n } = useTranslation();
@@ -47,18 +46,22 @@ export default function BudgetsScreen() {
   const now = new Date();
   const [currentYear, setCurrentYear] = useState(now.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(now.getMonth() + 1);
-
-  const openCategory = useOpenCategory(currentYear, currentMonth);
+  const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'vi';
+  const monthScope = `${currentYear}-${currentMonth}`;
+  const breakdownPrefix = `${monthScope}:breakdown:`;
 
   // Kept apart from the snapshot, which is cleared on every reload.
   const [currency, setCurrency] = useState('VND');
   const [snapshot, setSnapshot] = useState<MonthlySnapshot | null>(null);
-  const [goals, setGoals] = useState<FinancialGoalWithProgress[]>([]);
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState<SpendingHistory | null>(null);
+  const [transactionsByCategory, setTransactionsByCategory] = useState<Record<string, CalendarTransaction[]>>({});
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [activeView, setActiveView] = useState<'overview' | 'calendar'>('overview');
   const requestId = useRef(0);
+
+  const toggleExpanded = (key: string) => setExpandedKey((prev) => (prev === key ? null : key));
 
   const loadData = useCallback(async () => {
     const request = ++requestId.current;
@@ -66,24 +69,51 @@ export default function BudgetsScreen() {
     setLoadError(false);
     setSnapshot(null);
     setHistory(null);
+    setTransactionsByCategory({});
     try {
       const account = await getDefaultAccount();
       const snap = await getMonthlySnapshot(currentYear, currentMonth, account.currency);
-      const [activeGoals, spendingHistory] = await Promise.all([
-        getAllGoals('active'), getSpendingHistory(currentYear, currentMonth, snap.currency),
+      const [spendingHistory, calendarDayData] = await Promise.all([
+        getSpendingHistory(currentYear, currentMonth, snap.currency),
+        getCalendarMonthData(currentYear, currentMonth, snap.currency),
       ]);
       if (request !== requestId.current) return;
+      const txMap: Record<string, CalendarTransaction[]> = {};
+      for (const group of groupTransactionsByCategory(calendarDayData)) {
+        txMap[`${group.type}:${group.categoryId}`] = group.transactions;
+      }
       setCurrency(snap.currency);
       setSnapshot(snap);
       setHistory(spendingHistory);
-      setGoals(activeGoals.slice(0, 3));
-    } catch (e) {
+      setTransactionsByCategory(txMap);
+    } catch {
       if (request !== requestId.current) return;
       setLoadError(true);
     } finally {
       if (request === requestId.current) setLoading(false);
     }
   }, [currentYear, currentMonth]);
+
+  const { openEditor, editor } = useTransactionEditor(loadData);
+
+  const renderCategoryTransactions = (
+    type: 'income' | 'expense',
+    categoryId: string,
+    fallbackTitle: string
+  ) => {
+    const transactions = transactionsByCategory[`${type}:${categoryId}`] ?? [];
+    if (transactions.length === 0) {
+      return <Text style={styles.expandedEmptyText}>{t('categoryDetail.empty')}</Text>;
+    }
+    return (
+      <TransactionRows
+        transactions={transactions}
+        fallbackTitle={fallbackTitle}
+        getSubtitle={(tx) => formatDateDisplay(tx.date, locale)}
+        onPress={openEditor}
+      />
+    );
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -149,7 +179,7 @@ export default function BudgetsScreen() {
             <MaterialIcons
               name="bar-chart"
               size={14}
-              color={activeView === 'overview' ? Colors.primaryStrong : Colors.light.textSecondary}
+              color={activeView === 'overview' ? Colors.primaryStrong : theme.textSecondary}
             />
             <Text style={[styles.segmentLabel, activeView === 'overview' && styles.segmentLabelActive]}>
               {t('calendar.viewOverview')}
@@ -164,7 +194,7 @@ export default function BudgetsScreen() {
             <MaterialIcons
               name="calendar-month"
               size={14}
-              color={activeView === 'calendar' ? Colors.primaryStrong : Colors.light.textSecondary}
+              color={activeView === 'calendar' ? Colors.primaryStrong : theme.textSecondary}
             />
             <Text style={[styles.segmentLabel, activeView === 'calendar' && styles.segmentLabelActive]}>
               {t('calendar.viewCalendar')}
@@ -174,11 +204,11 @@ export default function BudgetsScreen() {
 
         <View style={styles.monthNav}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('charts.previousMonth')} onPress={handlePrevMonth} style={styles.navArrowBtn}>
-            <MaterialIcons name="chevron-left" size={24} color={Colors.light.text} />
+            <MaterialIcons name="chevron-left" size={24} color={theme.text} />
           </TouchableOpacity>
           <Text style={styles.monthNavTitle}>{monthLabel}</Text>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('charts.nextMonth')} onPress={handleNextMonth} style={styles.navArrowBtn}>
-            <MaterialIcons name="chevron-right" size={24} color={Colors.light.text} />
+            <MaterialIcons name="chevron-right" size={24} color={theme.text} />
           </TouchableOpacity>
         </View>
       </View>
@@ -286,7 +316,15 @@ export default function BudgetsScreen() {
           currency={currency}
           items={expenseChartItems}
           emptyMessage={t('budgets.noExpenseThisMonth')}
-          onSelectCategory={(category) => openCategory('expense', category)}
+          expandedCategoryId={
+            expandedKey?.startsWith(breakdownPrefix)
+              ? expandedKey.slice(breakdownPrefix.length)
+              : null
+          }
+          onSelectCategory={(category) => toggleExpanded(`${breakdownPrefix}${category.id}`)}
+          renderExpandedContent={(category) =>
+            renderCategoryTransactions('expense', category.id, category.name)
+          }
         />
 
         <View style={styles.quickBar}>
@@ -307,231 +345,24 @@ export default function BudgetsScreen() {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>{t('budgets.incomeSection')}</Text>
-            <Text style={[styles.sectionTotalText, { color: Colors.income }]}>
-              {formatMoney(totalIncome, currency)}
-            </Text>
-          </View>
-
-          {snapshot && snapshot.incomeCategories.length === 0 ? (
-            <Card variant="flat" style={styles.emptyCategoryCard}>
-              <Text style={styles.emptyCategoryText}>
-                {t('budgets.noIncomeThisMonth')}
-              </Text>
-            </Card>
-          ) : (
-            snapshot?.incomeCategories.map((cat) => (
-              <TouchableOpacity
-                key={cat.categoryId}
-                accessibilityRole="button"
-                accessibilityHint={t('categoryDetail.openHint')}
-                activeOpacity={0.8}
-                onPress={() => openCategory('income', {
-                  id: cat.categoryId, name: cat.categoryName, icon: cat.categoryIcon, color: cat.categoryColor,
-                })}
-              >
-              <Card style={styles.catCard}>
-                <View style={styles.catRow}>
-                  <View
-                    style={[
-                      styles.catIcon,
-                      { backgroundColor: Colors.light.backgroundElement },
-                    ]}
-                  >
-                    <MaterialIcons
-                      name={(cat.categoryIcon as any) || 'account-balance-wallet'}
-                      size={18}
-                      color={cat.categoryColor || Colors.income}
-                    />
-                  </View>
-
-                  <View style={styles.catDetails}>
-                    <Text style={styles.catName}>{getCategoryLabel(t, cat.categoryId, cat.categoryName)}</Text>
-                    <Text style={styles.catSubtext}>
-                      {cat.groupName} · {t('budgets.transactionCount', { count: cat.transactionCount })}
-                    </Text>
-                  </View>
-
-                  <Text style={[styles.catAmount, { color: Colors.income }]}>
-                    +{formatMoney(cat.totalAmount, currency)}
-                  </Text>
-                  <MaterialIcons name="chevron-right" size={18} color={Colors.light.textSecondary} />
-                </View>
-              </Card>
-              </TouchableOpacity>
-            ))
-          )}
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>{t('budgets.expenseSection')}</Text>
-            <Text style={[styles.sectionTotalText, { color: Colors.expense }]}>
-              {formatMoney(totalExpense, currency)}
-            </Text>
-          </View>
-
-          {snapshot && snapshot.expenseCategories.length === 0 ? (
-            <Card variant="flat" style={styles.emptyCategoryCard}>
-              <Text style={styles.emptyCategoryText}>
-                {t('budgets.noExpenseThisMonth')}
-              </Text>
-            </Card>
-          ) : (
-            snapshot?.expenseCategories.map((cat) => {
-              const hasLimit = cat.spendingLimit !== null && cat.spendingLimit > 0;
-              const percent = cat.percentUsed ?? 0;
-
-              return (
-                <TouchableOpacity
-                  key={cat.categoryId}
-                  accessibilityRole="button"
-                  accessibilityHint={t('categoryDetail.openHint')}
-                  activeOpacity={0.8}
-                  onPress={() => openCategory('expense', {
-                    id: cat.categoryId, name: cat.categoryName, icon: cat.categoryIcon, color: cat.categoryColor,
-                  })}
-                >
-                <Card style={styles.catCard}>
-                  <View style={styles.catRow}>
-                    <View
-                      style={[
-                        styles.catIcon,
-                        { backgroundColor: Colors.light.backgroundElement },
-                      ]}
-                    >
-                      <MaterialIcons
-                        name={(cat.categoryIcon as any) || 'category'}
-                        size={18}
-                        color={cat.categoryColor || Colors.primaryDark}
-                      />
-                    </View>
-
-                    <View style={styles.catDetails}>
-                      <View style={styles.catTitleRow}>
-                        <Text style={styles.catName}>{getCategoryLabel(t, cat.categoryId, cat.categoryName)}</Text>
-                        <Text
-                          style={[
-                            styles.catRemainingText,
-                            cat.isOverLimit ? styles.overspentText : styles.okText,
-                          ]}
-                        >
-                          {hasLimit
-                            ? cat.isOverLimit
-                              ? t('budgets.overBy', { amount: formatMoney(Math.abs(cat.remainingAmount ?? 0), currency) })
-                              : t('budgets.remainingAmount', { amount: formatMoney(cat.remainingAmount ?? 0, currency) })
-                            : t('budgets.transactionCount', { count: cat.transactionCount })}
-                        </Text>
-                      </View>
-
-                      {hasLimit && (
-                        <View style={styles.catProgressTrack}>
-                          <View
-                            style={[
-                              styles.catProgressBar,
-                              {
-                                width: `${Math.min(100, percent)}%`,
-                                backgroundColor: cat.isOverLimit
-                                  ? Colors.expense
-                                  : percent > 80
-                                  ? Colors.warning
-                                  : Colors.primaryDark,
-                              },
-                            ]}
-                          />
-                        </View>
-                      )}
-
-                      <View style={styles.catAmountsRow}>
-                        <Text style={styles.catAmountSpent}>
-                          {t('budgets.spentAmount', { amount: formatMoney(cat.totalAmount, currency) })}
-                        </Text>
-                        {hasLimit ? (
-                          <Text style={styles.catLimitAmount}>
-                            {t('budgets.limitAmount', { amount: formatMoney(cat.spendingLimit ?? 0, currency), percent })}
-                          </Text>
-                        ) : (
-                          <Text style={styles.catNoLimit}>{t('budgets.unlimited')}</Text>
-                        )}
-                      </View>
-                    </View>
-                    <MaterialIcons name="chevron-right" size={18} color={Colors.light.textSecondary} />
-                  </View>
-                </Card>
-                </TouchableOpacity>
-              );
-            })
-          )}
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>{t('budgets.goalsSection')}</Text>
-            <TouchableOpacity onPress={() => router.push('/(modal)/manage-goals')}>
-              <Text style={styles.seeAllLink}>{t('budgets.seeAllCount', { count: goals.length })} →</Text>
-            </TouchableOpacity>
-          </View>
-
-          {goals.length === 0 ? (
-            <EmptyState icon="savings" title={t('dashboard.goalPromptTitle')} description={t('budgets.noGoals')} actionLabel={t('budgets.createGoalNow')} onAction={() => router.push('/(modal)/manage-goals')} />
-          ) : (
-            goals.map((goal) => (
-              <TouchableOpacity
-                key={goal.id}
-                activeOpacity={0.8}
-                onPress={() => router.push('/(modal)/manage-goals')}
-              >
-                <Card style={styles.goalMiniCard}>
-                  <View style={styles.goalMiniHeader}>
-                    <View
-                      style={[
-                        styles.goalMiniIcon,
-                        { backgroundColor: Colors.light.backgroundElement },
-                      ]}
-                    >
-                      <MaterialIcons
-                        name={(goal.icon as any) || 'flag'}
-                        size={16}
-                        color={goal.color || Colors.primaryDark}
-                      />
-                    </View>
-                    <Text style={styles.goalMiniName}>{goal.name}</Text>
-                    <Text style={styles.goalMiniPct}>{goal.percentage}%</Text>
-                  </View>
-
-                  <View style={styles.goalMiniTrack}>
-                    <View
-                      style={[
-                        styles.goalMiniFill,
-                        {
-                          width: `${goal.percentage}%`,
-                          backgroundColor: goal.isCompleted
-                            ? Colors.income
-                            : Colors.primaryDark,
-                        },
-                      ]}
-                    />
-                  </View>
-
-                  <View style={styles.goalMiniAmounts}>
-                    <Text style={styles.goalMiniCurrent}>
-                      {formatMoney(goal.current_amount, goal.currency)}
-                    </Text>
-                    <Text style={styles.goalMiniTarget}>
-                      {t('budgets.goalTarget', { amount: formatMoney(goal.target_amount, goal.currency) })}
-                    </Text>
-                  </View>
-                </Card>
-              </TouchableOpacity>
-            ))
-          )}
-        </View>
+        <StatisticsCategorySections
+          snapshot={snapshot}
+          totalIncome={totalIncome}
+          totalExpense={totalExpense}
+          currency={currency}
+          monthScope={monthScope}
+          expandedKey={expandedKey}
+          theme={theme}
+          styles={styles}
+          t={t}
+          onToggleExpanded={toggleExpanded}
+          renderCategoryTransactions={renderCategoryTransactions}
+        />
         </>}
           </>
         )}
       </ScrollView>
+      {editor}
     </SafeAreaView>
   );
 }

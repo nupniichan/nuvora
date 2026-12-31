@@ -1,41 +1,15 @@
-import { Colors } from '@/constants/theme';
+import { Colors, MaxContentWidth } from '@/constants/theme';
 import { StyleSheet } from 'react-native';
 
-export const createManageFundsStyles = (theme: typeof Colors.light) =>
+export const createFundsManagerStyles = (theme: typeof Colors.light) =>
   StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: theme.background,
-    },
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 14,
-      borderBottomWidth: 1,
-      borderBottomColor: theme.border,
-    },
-    headerTitleContainer: {
-      gap: 2,
-    },
-    eyebrow: {
-      fontSize: 10,
-      fontWeight: '800',
-      letterSpacing: 1.5,
-      color: Colors.primaryStrong,
-      textTransform: 'uppercase',
-    },
-    title: {
-      fontSize: 20,
-      fontWeight: '800',
-      color: theme.text,
-    },
     closeBtn: {
       padding: 6,
     },
     scrollContent: {
+      width: '100%',
+      maxWidth: MaxContentWidth,
+      alignSelf: 'center',
       padding: 20,
       gap: 16,
       paddingBottom: 40,
@@ -65,39 +39,6 @@ export const createManageFundsStyles = (theme: typeof Colors.light) =>
       fontSize: 28,
       fontWeight: '900',
       color: theme.text,
-    },
-    summarySplit: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      borderTopWidth: 1,
-      borderTopColor: theme.border,
-      paddingTop: 12,
-    },
-    splitItem: {
-      flex: 1,
-      alignItems: 'center',
-      gap: 2,
-    },
-    splitIconRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-    },
-    splitLabel: {
-      fontSize: 11,
-      fontWeight: '600',
-      color: theme.textSecondary,
-    },
-    splitValue: {
-      fontSize: 15,
-      fontWeight: '800',
-      color: theme.text,
-    },
-    splitDivider: {
-      width: 1,
-      height: 28,
-      backgroundColor: theme.border,
     },
     sectionHeader: {
       flexDirection: 'row',
@@ -317,7 +258,6 @@ export const createManageFundsStyles = (theme: typeof Colors.light) =>
       alignItems: 'center',
       gap: 8,
     },
-    checkboxActive: {},
     checkboxLabel: {
       fontSize: 14,
       fontWeight: '700',
@@ -468,4 +408,4 @@ export const createManageFundsStyles = (theme: typeof Colors.light) =>
     },
   });
 
-export type ManageFundsStyles = ReturnType<typeof createManageFundsStyles>;
+export type FundsManagerStyles = ReturnType<typeof createFundsManagerStyles>;

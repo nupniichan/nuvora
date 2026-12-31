@@ -64,16 +64,6 @@ export async function getWebDirectoryHandle(): Promise<any | null> {
   }
 }
 
-export function isDirectoryPickerSupported(): boolean {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    return 'showDirectoryPicker' in window;
-  }
-  if (Platform.OS === 'android') {
-    return true;
-  }
-  return false;
-}
-
 export async function pickStorageFolder(): Promise<StorageFolderInfo | null> {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     if ('showDirectoryPicker' in window) {

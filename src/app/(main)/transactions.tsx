@@ -1,42 +1,73 @@
-import { useTheme } from '@/hooks/use-theme';
-import { createTransactionsStyles } from './transactions.styles';
 import { MaterialIcons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useDeferredValue, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, Keyboard, SectionList, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Card } from '@/components/ui/card';
+import { FundsManagerContent, FundsManagerHandle } from '@/components/finance/funds-manager-content';
+import { GoalsManagerContent, GoalsManagerHandle } from '@/components/finance/goals-manager-content';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useTransactionEditor } from '@/components/ui/transaction-edit-modal';
 import { Colors } from '@/constants/theme';
-import { EntryType, TransactionRow } from '@/database/types';
+import { TransactionRow } from '@/database/types';
 import { CategoryWithGroup, getAllCategories } from '@/features/categories/category-queries';
-import { getTransactions, isEditableTransaction } from '@/features/transactions/transaction-queries';
-import { formatDateDisplay } from '@/shared/date-utils';
-import { formatMoney } from '@/shared/money';
+import {
+  filterAndSortTransactions,
+  groupTransactionsByMonth,
+  paginateTransactions,
+  TRANSACTION_PAGE_SIZE,
+  TransactionMonthFilter,
+  TransactionMonthSection,
+  TransactionSortOption,
+  TransactionTypeFilter,
+} from '@/features/transactions/transaction-list-utils';
+import { getTransactions } from '@/features/transactions/transaction-queries';
+import { useTheme } from '@/hooks/use-theme';
+import { TransactionCard, TransactionMonthHeader } from './components/transaction-card';
+import { TransactionsControls, TransactionsOpenPanel } from './components/transactions-controls';
+import { createTransactionsStyles } from './transactions.styles';
+
+type TransactionsTab = 'transactions' | 'funds' | 'goals';
 
 export default function TransactionsScreen() {
   const theme = useTheme();
-  const styles = createTransactionsStyles(theme);
+  const styles = useMemo(() => createTransactionsStyles(theme), [theme]);
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage === 'en' ? 'en' : 'vi';
+  const localeTag = locale === 'en' ? 'en-US' : 'vi-VN';
   const router = useRouter();
+  const { tab } = useLocalSearchParams<{ tab?: string }>();
+  const activeTab: TransactionsTab =
+    tab === 'funds' || tab === 'goals' || tab === 'transactions' ? tab : 'transactions';
 
+  const now = new Date();
   const [transactions, setTransactions] = useState<TransactionRow[]>([]);
-  const [filterType, setFilterType] = useState<EntryType | 'all'>('all');
   const [categories, setCategories] = useState<CategoryWithGroup[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [typeFilter, setTypeFilter] = useState<TransactionTypeFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [monthFilter, setMonthFilter] = useState<TransactionMonthFilter>(null);
+  const [navYear, setNavYear] = useState(now.getFullYear());
+  const [navMonth, setNavMonth] = useState(now.getMonth() + 1);
+  const [sortBy, setSortBy] = useState<TransactionSortOption>('date_desc');
+  const [openPanel, setOpenPanel] = useState<TransactionsOpenPanel>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const fundsRef = useRef<FundsManagerHandle>(null);
+  const goalsRef = useRef<GoalsManagerHandle>(null);
+  const sectionListRef = useRef<SectionList<TransactionRow, TransactionMonthSection>>(null);
+  const flatListRef = useRef<FlatList<TransactionRow>>(null);
 
   const loadData = useCallback(async () => {
-    const filter = filterType === 'all' ? {} : { type: filterType };
     const [fetchedTransactions, fetchedCategories] = await Promise.all([
-      getTransactions(filter),
+      getTransactions(),
       getAllCategories(),
     ]);
     setTransactions(fetchedTransactions);
     setCategories(fetchedCategories);
-  }, [filterType]);
+  }, [setTransactions, setCategories]);
 
   useFocusEffect(
     useCallback(() => {
@@ -46,126 +77,404 @@ export default function TransactionsScreen() {
 
   const { openEditor, confirmDelete, editor } = useTransactionEditor(loadData);
 
+  const categoriesById = useMemo(
+    () => new Map(categories.map((category) => [category.id, category])),
+    [categories]
+  );
+
+  const availableCategories = useMemo(() => {
+    if (typeFilter === 'fund') return [];
+    if (typeFilter === 'all') return categories;
+    return categories.filter((category) => category.group_type === typeFilter);
+  }, [categories, typeFilter]);
+
+  const filteredTransactions = useMemo(
+    () =>
+      filterAndSortTransactions(transactions, categoriesById, {
+        typeFilter,
+        monthFilter,
+        categoryId: categoryFilter,
+        searchQuery: deferredSearchQuery,
+        sortBy,
+      }),
+    [transactions, categoriesById, typeFilter, monthFilter, categoryFilter, deferredSearchQuery, sortBy]
+  );
+
+  const pagination = useMemo(
+    () => paginateTransactions(filteredTransactions, currentPage, TRANSACTION_PAGE_SIZE),
+    [filteredTransactions, currentPage]
+  );
+
+  const isDateSorted = sortBy === 'date_desc' || sortBy === 'date_asc';
+
+  const monthSections = useMemo(
+    () => (isDateSorted ? groupTransactionsByMonth(pagination.items) : []),
+    [isDateSorted, pagination.items]
+  );
+
+  const activeFilterCount =
+    (typeFilter !== 'all' ? 1 : 0) + (categoryFilter !== null ? 1 : 0);
+  const hasActiveCriteria =
+    activeFilterCount > 0 || monthFilter !== null || searchQuery.trim().length > 0;
+
+  const scrollListToTop = useCallback(() => {
+    if (isDateSorted) {
+      if (monthSections.length > 0) {
+        sectionListRef.current?.scrollToLocation({
+          sectionIndex: 0,
+          itemIndex: 0,
+          viewOffset: 0,
+          animated: true,
+        });
+      }
+    } else {
+      flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+    }
+  }, [isDateSorted, monthSections.length]);
+
+  const handleChangePage = useCallback(
+    (nextPage: number) => {
+      const clamped = Math.min(Math.max(1, nextPage), pagination.totalPages);
+      if (clamped === pagination.page) return;
+      setCurrentPage(clamped);
+      scrollListToTop();
+    },
+    [pagination.page, pagination.totalPages, scrollListToTop]
+  );
+
+  const handleTogglePanel = useCallback((panel: 'filter' | 'sort') => {
+    Keyboard.dismiss();
+    setOpenPanel((prev) => (prev === panel ? null : panel));
+  }, []);
+
+  const handleSelectTab = (nextTab: TransactionsTab) => {
+    router.setParams({ tab: nextTab });
+    if (nextTab === 'transactions') {
+      void loadData();
+    } else {
+      setOpenPanel(null);
+    }
+  };
+
+  const handleChangeSearch = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
+
+  const handleSelectTypeFilter = (nextType: TransactionTypeFilter) => {
+    setTypeFilter(nextType);
+    setCurrentPage(1);
+    if (nextType === 'fund') {
+      setCategoryFilter(null);
+    } else if (nextType !== 'all' && categoryFilter) {
+      const currentCategory = categoriesById.get(categoryFilter);
+      if (currentCategory && currentCategory.group_type !== nextType) {
+        setCategoryFilter(null);
+      }
+    }
+  };
+
+  const handleSelectCategoryFilter = (nextCategory: string | null) => {
+    setCategoryFilter(nextCategory);
+    setCurrentPage(1);
+  };
+
+  const handleClearMonthFilter = () => {
+    setMonthFilter(null);
+    setCurrentPage(1);
+  };
+
+  const handleToggleMonthLabel = () => {
+    setMonthFilter((prev) => (prev ? null : { year: navYear, month: navMonth }));
+    setCurrentPage(1);
+  };
+
+  const handleShiftMonth = (offset: number) => {
+    const nextDate = new Date(navYear, navMonth - 1 + offset, 1);
+    const nextYear = nextDate.getFullYear();
+    const nextMonth = nextDate.getMonth() + 1;
+    setNavYear(nextYear);
+    setNavMonth(nextMonth);
+    setMonthFilter({ year: nextYear, month: nextMonth });
+    setCurrentPage(1);
+  };
+
+  const handleSelectSort = (nextSort: TransactionSortOption) => {
+    setSortBy(nextSort);
+    setCurrentPage(1);
+  };
+
+  const handleResetFilters = () => {
+    setTypeFilter('all');
+    setCategoryFilter(null);
+    setMonthFilter(null);
+    setSearchQuery('');
+    setCurrentPage(1);
+  };
+
+  const formatMonthLabel = useCallback(
+    (year: number, month: number) =>
+      new Intl.DateTimeFormat(localeTag, { month: 'long', year: 'numeric' }).format(
+        new Date(year, month - 1, 1)
+      ),
+    [localeTag]
+  );
+
+  const headerTitle =
+    activeTab === 'funds'
+      ? t('dashboard.myFunds')
+      : activeTab === 'goals'
+        ? t('dashboard.goals')
+        : t('transactions.title');
+
+  const headerActionLabel =
+    activeTab === 'funds'
+      ? t('funds.createFundNow')
+      : activeTab === 'goals'
+        ? t('budgets.createGoalNow')
+        : t('transactions.addTransaction');
+
+  const handleHeaderAction = () => {
+    if (activeTab === 'funds') {
+      fundsRef.current?.openCreate();
+    } else if (activeTab === 'goals') {
+      goalsRef.current?.openCreate();
+    } else {
+      router.push('/(modal)/add-transaction');
+    }
+  };
+
+  const tabOptions: {
+    key: TransactionsTab;
+    icon: React.ComponentProps<typeof MaterialIcons>['name'];
+    label: string;
+  }[] = useMemo(
+    () => [
+      { key: 'transactions', icon: 'receipt-long', label: t('transactions.title') },
+      { key: 'funds', icon: 'savings', label: t('funds.shortcut') },
+      { key: 'goals', icon: 'outlined-flag', label: t('goals.shortcut') },
+    ],
+    [t]
+  );
+
+  const renderTransactionItem = useCallback(
+    ({ item }: { item: TransactionRow }) => (
+      <TransactionCard
+        item={item}
+        category={item.category_id ? categoriesById.get(item.category_id) : undefined}
+        locale={locale}
+        theme={theme}
+        styles={styles}
+        t={t}
+        onEdit={openEditor}
+        onDelete={confirmDelete}
+      />
+    ),
+    [categoriesById, locale, theme, styles, t, openEditor, confirmDelete]
+  );
+
+  const renderSectionHeader = useCallback(
+    ({ section }: { section: TransactionMonthSection }) => (
+      <TransactionMonthHeader
+        isFirst={monthSections[0]?.monthKey === section.monthKey}
+        label={formatMonthLabel(section.year, section.month)}
+        styles={styles}
+      />
+    ),
+    [monthSections, formatMonthLabel, styles]
+  );
+
+  const paginationFooter = useMemo(() => {
+    if (pagination.totalItems === 0 || pagination.totalPages <= 1) {
+      return null;
+    }
+
+    return (
+      <View style={styles.paginationContainer}>
+        <View style={styles.paginationInfo}>
+          <Text style={styles.paginationSummary} numberOfLines={1}>
+            {t('transactions.paginationSummary', {
+              start: pagination.startIndex,
+              end: pagination.endIndex,
+              total: pagination.totalItems,
+            })}
+          </Text>
+          <Text style={styles.paginationPageText} numberOfLines={1}>
+            {t('transactions.pageIndicator', {
+              page: pagination.page,
+              total: pagination.totalPages,
+            })}
+          </Text>
+        </View>
+
+        <View style={styles.paginationActions}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t('transactions.previousPage')}
+            disabled={!pagination.hasPreviousPage}
+            onPress={() => handleChangePage(pagination.page - 1)}
+            style={[
+              styles.paginationBtn,
+              !pagination.hasPreviousPage && styles.paginationBtnDisabled,
+            ]}
+          >
+            <MaterialIcons
+              name="chevron-left"
+              size={20}
+              color={pagination.hasPreviousPage ? theme.text : theme.textSecondary}
+            />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t('transactions.nextPage')}
+            disabled={!pagination.hasNextPage}
+            onPress={() => handleChangePage(pagination.page + 1)}
+            style={[
+              styles.paginationBtn,
+              !pagination.hasNextPage && styles.paginationBtnDisabled,
+            ]}
+          >
+            <MaterialIcons
+              name="chevron-right"
+              size={20}
+              color={pagination.hasNextPage ? theme.text : theme.textSecondary}
+            />
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }, [pagination, styles, theme.text, theme.textSecondary, t, handleChangePage]);
+
+  const emptyComponent =
+    transactions.length > 0 && hasActiveCriteria ? (
+      <EmptyState
+        icon="search-off"
+        title={t('transactions.noMatchingTransactions')}
+        description={t('transactions.noMatchingDescription')}
+        actionLabel={t('transactions.resetFilters')}
+        onAction={handleResetFilters}
+      />
+    ) : (
+      <EmptyState
+        icon="receipt-long"
+        title={t('transactions.noTransactions')}
+        description={t('dashboard.firstEntryDescription')}
+        actionLabel={t('transactions.addTransaction')}
+        onAction={() => router.push('/(modal)/add-transaction')}
+      />
+    );
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <View>
             <Text style={styles.eyebrow}>NUVORA</Text>
-            <Text style={styles.title}>{t('transactions.title')}</Text>
+            <Text style={styles.title}>{headerTitle}</Text>
           </View>
-          <TouchableOpacity
-            style={styles.addButton}
-            onPress={() => router.push('/(modal)/add-transaction')}
-          >
+          <TouchableOpacity style={styles.addButton} onPress={handleHeaderAction}>
             <MaterialIcons name="add" size={18} color={Colors.primaryStrong} />
-            <Text style={styles.addButtonText}>{t('transactions.addTransaction')}</Text>
+            <Text style={styles.addButtonText} numberOfLines={1}>
+              {headerActionLabel}
+            </Text>
           </TouchableOpacity>
         </View>
-        <View style={styles.filterRow}>
-          {(['all', 'expense', 'income'] as const).map((typeItem) => (
-            <TouchableOpacity
-              key={typeItem}
-              style={[
-                styles.filterChip,
-                filterType === typeItem && styles.activeFilterChip,
-              ]}
-              onPress={() => setFilterType(typeItem)}
-            >
-              <Text
-                style={[
-                  styles.filterText,
-                  filterType === typeItem && styles.activeFilterText,
-                ]}
+
+        <View style={styles.segmentControl}>
+          {tabOptions.map((item) => {
+            const isSelected = activeTab === item.key;
+            return (
+              <TouchableOpacity
+                key={item.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isSelected }}
+                style={[styles.segmentBtn, isSelected && styles.segmentBtnActive]}
+                onPress={() => handleSelectTab(item.key)}
               >
-                {typeItem === 'all'
-                  ? t('common.all')
-                  : t(`transactions.${typeItem}`)}
-              </Text>
-            </TouchableOpacity>
-          ))}
+                <MaterialIcons
+                  name={item.icon}
+                  size={14}
+                  color={isSelected ? Colors.primaryStrong : theme.textSecondary}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.segmentLabel, isSelected && styles.segmentLabelActive]}
+                >
+                  {item.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
+
+        {activeTab === 'transactions' && (
+          <TransactionsControls
+            searchQuery={searchQuery}
+            typeFilter={typeFilter}
+            categoryFilter={categoryFilter}
+            monthFilter={monthFilter}
+            navYear={navYear}
+            navMonth={navMonth}
+            sortBy={sortBy}
+            openPanel={openPanel}
+            activeFilterCount={activeFilterCount}
+            hasActiveCriteria={hasActiveCriteria}
+            availableCategories={availableCategories}
+            theme={theme}
+            styles={styles}
+            t={t}
+            formatMonthLabel={formatMonthLabel}
+            onChangeSearch={handleChangeSearch}
+            onTogglePanel={handleTogglePanel}
+            onClearMonthFilter={handleClearMonthFilter}
+            onToggleMonthLabel={handleToggleMonthLabel}
+            onShiftMonth={handleShiftMonth}
+            onSelectTypeFilter={handleSelectTypeFilter}
+            onSelectCategoryFilter={handleSelectCategoryFilter}
+            onSelectSort={handleSelectSort}
+            onResetFilters={handleResetFilters}
+          />
+        )}
       </View>
 
-      <FlatList
-        data={transactions}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        renderItem={({ item }) => {
-          const category = categories.find((c) => c.id === item.category_id);
+      {activeTab === 'transactions' &&
+        (isDateSorted ? (
+          <SectionList
+            ref={sectionListRef}
+            sections={monthSections}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            stickySectionHeadersEnabled={false}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            onScrollToIndexFailed={() => {}}
+            renderItem={renderTransactionItem}
+            renderSectionHeader={renderSectionHeader}
+            ListEmptyComponent={emptyComponent}
+            ListFooterComponent={paginationFooter}
+          />
+        ) : (
+          <FlatList
+            ref={flatListRef}
+            data={pagination.items}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            onScrollToIndexFailed={() => {}}
+            renderItem={renderTransactionItem}
+            ListEmptyComponent={emptyComponent}
+            ListFooterComponent={paginationFooter}
+          />
+        ))}
 
-          return (
-            <TouchableOpacity onPress={() => openEditor(item.id)} disabled={!isEditableTransaction(item)} activeOpacity={0.8}>
-              <Card style={styles.txCard}>
-                <View style={styles.txRow}>
-                  <View style={styles.txIconBadge}>
-                    <MaterialIcons
-                      name={
-                        (category?.icon as any) ||
-                        (item.type === 'income'
-                          ? 'trending-up'
-                          : item.type === 'expense'
-                          ? 'trending-down'
-                          : 'swap-horiz')
-                      }
-                      size={20}
-                      color={category?.color || Colors.light.textSecondary}
-                    />
-                  </View>
-
-                  <View style={styles.txInfo}>
-                    <Text style={styles.txNote} numberOfLines={1}>
-                      {item.note || category?.name || t(`transactions.${item.type}`)}
-                    </Text>
-                    <Text style={styles.txDate} numberOfLines={2}>
-                      {category?.name ? `${category.name} • ` : ''}{formatDateDisplay(item.date, locale)}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.txFooter}>
-                  <Text
-                    style={[
-                      styles.txAmount,
-                      item.type === 'income'
-                        ? styles.incomeText
-                        : item.type === 'expense'
-                        ? styles.expenseText
-                        : styles.transferText,
-                    ]}
-                  >
-                    {item.type === 'income' ? '+' : item.type === 'expense' ? '-' : ''}
-                    {formatMoney(item.amount, item.currency)}
-                  </Text>
-
-                  <View style={styles.quickActions}>
-                    {isEditableTransaction(item) && (
-                      <TouchableOpacity
-                        style={styles.actionIconBtn}
-                        accessibilityRole="button"
-                        accessibilityLabel={t('common.edit')}
-                        onPress={() => openEditor(item.id)}
-                      >
-                        <MaterialIcons name="edit" size={18} color={Colors.light.textSecondary} />
-                      </TouchableOpacity>
-                    )}
-                    <TouchableOpacity
-                      style={styles.actionIconBtn}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('common.delete')}
-                      onPress={() => confirmDelete(item.id)}
-                    >
-                      <MaterialIcons name="delete-outline" size={18} color={Colors.expense} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </Card>
-            </TouchableOpacity>
-          );
-        }}
-        ListEmptyComponent={
-          <EmptyState icon="receipt-long" title={t('transactions.noTransactions')} description={t('dashboard.firstEntryDescription')} actionLabel={t('transactions.addTransaction')} onAction={() => router.push('/(modal)/add-transaction')} />
-        }
-      />
+      {activeTab === 'funds' && <FundsManagerContent ref={fundsRef} hideSectionCreateButton />}
+      {activeTab === 'goals' && <GoalsManagerContent ref={goalsRef} hideTopCreateButton />}
 
       {editor}
     </SafeAreaView>
