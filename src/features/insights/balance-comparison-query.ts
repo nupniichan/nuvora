@@ -41,10 +41,9 @@ export async function getBalanceComparisons(
   if (!eligibleAccounts.length) return [];
   const todayDate = formatDateISO(asOf);
   const monthEndDate = formatDateISO(new Date(asOf.getFullYear(), asOf.getMonth(), 0));
-  const yearEndDate = formatDateISO(new Date(asOf.getFullYear() - 1, 11, 31));
-  const today = `${todayDate}T23:59:59`;
-  const monthEnd = `${monthEndDate}T23:59:59`;
-  const yearEnd = `${yearEndDate}T23:59:59`;
+  const tomorrow = formatDateISO(new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate() + 1));
+  const monthStart = formatDateISO(new Date(asOf.getFullYear(), asOf.getMonth(), 1));
+  const yearStart = `${asOf.getFullYear()}-01-01`;
   const synthetic: TransactionRow[] = [];
   const fallback = async () => buildBalanceComparisons(accounts, await getTransactions(), asOf);
 
@@ -92,14 +91,14 @@ export async function getBalanceComparisons(
           FROM candidates
         )
         SELECT account_id,
-          SUM(CASE WHEN valid_date AND date > ? THEN effect ELSE 0 END) AS future_effect,
-          SUM(CASE WHEN valid_date AND date > ? THEN effect ELSE 0 END) AS month_effect,
-          SUM(CASE WHEN valid_date AND date > ? THEN effect ELSE 0 END) AS year_effect,
+          SUM(CASE WHEN valid_date AND date >= ? THEN effect ELSE 0 END) AS future_effect,
+          SUM(CASE WHEN valid_date AND date >= ? THEN effect ELSE 0 END) AS month_effect,
+          SUM(CASE WHEN valid_date AND date >= ? THEN effect ELSE 0 END) AS year_effect,
           SUM(CASE WHEN valid_date THEN ABS(effect) * 1.0 ELSE 0 END) AS absolute_effect,
           MIN(CASE WHEN valid_date AND effect != 0 THEN date END) AS earliest_date,
           SUM(CASE WHEN NOT canonical AND effect != 0 THEN 1 ELSE 0 END) AS noncanonical_count
         FROM valid_candidates GROUP BY account_id;
-      `, [...batch.flatMap((account) => [account.id, account.currency]), today, monthEnd, yearEnd]);
+      `, [...batch.flatMap((account) => [account.id, account.currency]), tomorrow, monthStart, yearStart]);
     } catch (error) {
       const message = error && typeof error === 'object' && 'message' in error
         ? String(error.message) : '';
@@ -115,14 +114,14 @@ export async function getBalanceComparisons(
       if (effect.noncanonical_count || effect.absolute_effect >
         Number.MAX_SAFE_INTEGER - Math.abs(account.balance) - 16) return fallback();
       const buckets = [
-        { date: `${todayDate}T~`, effect: effect.future_effect },
+        { date: tomorrow, effect: effect.future_effect },
         { date: `${todayDate}T00:00:00`, effect: effect.month_effect - effect.future_effect },
         { date: `${monthEndDate}T00:00:00`, effect: effect.year_effect - effect.month_effect },
       ];
       if (effect.earliest_date) {
         // Preserve imported tracking history without returning historical rows.
         synthetic.push(syntheticTransaction(account, effect.earliest_date, 1));
-        const bucket = effect.earliest_date > today ? 0 : effect.earliest_date > monthEnd ? 1 : effect.earliest_date > yearEnd ? 2 : -1;
+        const bucket = effect.earliest_date >= tomorrow ? 0 : effect.earliest_date >= monthStart ? 1 : effect.earliest_date >= yearStart ? 2 : -1;
         if (bucket >= 0) buckets[bucket].effect -= 1;
       }
       for (const bucket of buckets) {

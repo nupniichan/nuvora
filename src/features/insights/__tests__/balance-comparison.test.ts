@@ -51,6 +51,26 @@ it('uses imported historical dates and handles January and leap-year month ends'
   expect(buildBalanceComparisons([account()], [], new Date(2024, 2, 1))[0].month.date).toBe('2024-02-29');
 });
 
+it('compares January 2027 with December 2026 even when imported history ends in the last second', () => {
+  const [result] = buildBalanceComparisons([
+    account({ created_at: '2027-01-01T00:00:00Z', balance: 130000 }),
+  ], [
+    tx({ date: '2026-12-31T23:59:59.999Z', amount: 100000 }),
+    tx({ date: '2027-01-01T10:00:00', amount: 30000 }),
+  ], new Date(2027, 0, 1));
+  expect(result.month).toEqual({ date: '2026-12-31', previousBalance: 100000, amount: 30000, percent: 30 });
+  expect(result.year).toEqual(result.month);
+});
+
+it('keeps the last second of today in the current balance and excludes tomorrow', () => {
+  const [result] = buildBalanceComparisons([account({ balance: 160000 })], [
+    tx({ date: '2027-01-01T23:59:59.999Z', amount: 30000 }),
+    tx({ date: '2027-01-02T00:00:00', amount: 30000 }),
+  ], new Date(2027, 0, 1));
+  expect(result.balance).toBe(130000);
+  expect(result.month).toMatchObject({ date: '2026-12-31', previousBalance: 100000, amount: 30000 });
+});
+
 it('excludes planned entries and reverses already-posted future entries from today’s balance', () => {
   const [result] = buildBalanceComparisons([account({ balance: 200000 })], [
     tx({ date: '2026-10-01', amount: 100000 }),

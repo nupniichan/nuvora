@@ -33,9 +33,10 @@ export function buildBalanceComparisons(
   const monthEndDateOnly = formatDateISO(new Date(asOf.getFullYear(), asOf.getMonth(), 0));
   const yearEndDateOnly = formatDateISO(new Date(asOf.getFullYear() - 1, 11, 31));
 
-  const today = `${todayDateOnly}T23:59:59`;
-  const monthEnd = `${monthEndDateOnly}T23:59:59`;
-  const yearEnd = `${yearEndDateOnly}T23:59:59`;
+  // Exclusive starts include the whole last day, including fractional seconds.
+  const tomorrow = formatDateISO(new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate() + 1));
+  const monthStart = formatDateISO(new Date(asOf.getFullYear(), asOf.getMonth(), 1));
+  const yearStart = `${asOf.getFullYear()}-01-01`;
 
   const totals = new Map<string, { balance: number; month: number; year: number; monthKnown: boolean; yearKnown: boolean }>();
   const confirmed = transactions.filter((tx) => tx.status === 'confirmed'
@@ -47,7 +48,7 @@ export function buildBalanceComparisons(
     let month = account.balance;
     let year = account.balance;
     const createdDate = account.created_at ? formatDateISO(new Date(account.created_at)) : '';
-    let knownSince = validDate(createdDate) ? createdDate : today;
+    let knownSince = validDate(createdDate) ? createdDate : todayDateOnly;
 
     for (const tx of confirmed) {
       if (tx.currency !== account.currency) continue;
@@ -63,19 +64,19 @@ export function buildBalanceComparisons(
       if (!effect) continue;
       if (tx.date < knownSince) knownSince = tx.date;
 
-      if (tx.date > today) balance -= effect;
-      if (tx.date > monthEnd) month -= effect;
-      if (tx.date > yearEnd) year -= effect;
+      if (tx.date >= tomorrow) balance -= effect;
+      if (tx.date >= monthStart) month -= effect;
+      if (tx.date >= yearStart) year -= effect;
     }
 
     const total = totals.get(account.currency)
       || { balance: 0, month: 0, year: 0, monthKnown: false, yearKnown: false };
     total.balance += balance;
-    if (knownSince <= monthEnd) {
+    if (knownSince < monthStart) {
       total.month += month;
       total.monthKnown = true;
     }
-    if (knownSince <= yearEnd) {
+    if (knownSince < yearStart) {
       total.year += year;
       total.yearKnown = true;
     }

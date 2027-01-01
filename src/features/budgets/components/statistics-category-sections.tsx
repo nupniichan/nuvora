@@ -157,14 +157,14 @@ export function StatisticsCategorySections({
                     <View style={styles.catDetails}>
                       <View style={styles.catTitleRow}>
                         <Text style={styles.catName}>{label}</Text>
-                        <Text
-                          style={[
-                            styles.catRemainingText,
-                            cat.isOverLimit ? styles.overspentText : styles.okText,
-                          ]}
-                        >
-                          {hasLimit
-                            ? cat.isOverLimit
+                        {hasLimit && (
+                          <Text
+                            style={[
+                              styles.catRemainingText,
+                              cat.isOverLimit ? styles.overspentText : styles.okText,
+                            ]}
+                          >
+                            {cat.isOverLimit
                               ? t('budgets.overBy', {
                                   amount: formatMoney(
                                     Math.abs(cat.remainingAmount ?? 0),
@@ -173,9 +173,9 @@ export function StatisticsCategorySections({
                                 })
                               : t('budgets.remainingAmount', {
                                   amount: formatMoney(cat.remainingAmount ?? 0, currency),
-                                })
-                            : t('budgets.transactionCount', { count: cat.transactionCount })}
-                        </Text>
+                                })}
+                          </Text>
+                        )}
                       </View>
 
                       {hasLimit && (
@@ -212,6 +212,11 @@ export function StatisticsCategorySections({
                         )}
                       </View>
                     </View>
+                    {!hasLimit && (
+                      <Text style={[styles.catTransactionCount, styles.okText]}>
+                        {t('budgets.transactionCount', { count: cat.transactionCount })}
+                      </Text>
+                    )}
                     <AnimatedChevron
                       expanded={isExpanded}
                       size={18}

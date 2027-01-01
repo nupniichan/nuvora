@@ -55,6 +55,7 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [pressedDate, setPressedDate] = useState<string | null>(null);
+  const [collapsedMonthKey, setCollapsedMonthKey] = useState<string | null>(null);
   const requestId = useRef(0);
   const [detailAnim] = useState(() => new Animated.Value(0));
 
@@ -105,12 +106,15 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
     }
   }, [selectedDate, detailAnim]);
 
-  const calendarDays = useMemo(() => getCalendarMatrix(year, month), [year, month]);
+  const calendarWeeks = useMemo(() => {
+    const days = getCalendarMatrix(year, month);
+    return Array.from({ length: days.length / 7 }, (_, week) => days.slice(week * 7, week * 7 + 7));
+  }, [year, month]);
   const weekdays = t('calendar.weekdays', { returnObjects: true }) as string[];
   const selectedDayData = selectedDate ? dayMap.get(selectedDate) : undefined;
 
   const sortedDays = useMemo(
-    () => Array.from(dayMap.entries()).sort(([a], [b]) => a.localeCompare(b)),
+    () => Array.from(dayMap.entries()).sort(([a], [b]) => b.localeCompare(a)),
     [dayMap]
   );
 
@@ -270,61 +274,65 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
               </View>
 
               <View style={styles.calendarGrid}>
-                {calendarDays.map((day) => {
-                  const data = dayMap.get(day.dateStr);
-                  const isSelected = selectedDate === day.dateStr;
-                  const hasIncome = data && data.totalIncome > 0;
-                  const hasExpense = data && data.totalExpense > 0;
-                  const isSunday = new Date(day.year, day.month - 1, day.day).getDay() === 0;
+                {calendarWeeks.map((week) => (
+                  <View key={week[0].dateStr} style={styles.calendarWeek}>
+                    {week.map((day) => {
+                      const data = dayMap.get(day.dateStr);
+                      const isSelected = selectedDate === day.dateStr;
+                      const hasIncome = data && data.totalIncome > 0;
+                      const hasExpense = data && data.totalExpense > 0;
+                      const isSunday = new Date(day.year, day.month - 1, day.day).getDay() === 0;
 
-                  return (
-                    <TouchableOpacity
-                      key={day.dateStr}
-                      activeOpacity={day.isCurrentMonth ? 0.75 : 1}
-                      style={[
-                        styles.dayCell,
-                        isSelected && styles.dayCellSelected,
-                        day.isToday && !isSelected && styles.dayCellToday,
-                      ]}
-                      onPress={() => handleDayPress(day.dateStr, day.isCurrentMonth)}
-                      accessibilityRole="button"
-                      accessibilityLabel={day.dateStr}
-                      accessibilityState={{ selected: isSelected }}
-                    >
-                      <Text
-                        style={[
-                          styles.dayNumber,
-                          !day.isCurrentMonth && styles.dayNumberOtherMonth,
-                          day.isToday && styles.dayNumberToday,
-                          isSelected && styles.dayNumberSelected,
-                          isSunday && day.isCurrentMonth && !isSelected && styles.dayNumberSunday,
-                        ]}
-                      >
-                        {day.day}
-                      </Text>
-                      {day.isCurrentMonth && (hasIncome || hasExpense) && (
-                        <View style={styles.dotRow}>
-                          {hasIncome && <View style={[styles.dot, styles.incomeDot]} />}
-                          {hasExpense && <View style={[styles.dot, styles.expenseDot]} />}
-                        </View>
-                      )}
-                      {day.isCurrentMonth && data && (
-                        <View style={styles.amountBadges}>
-                          {data.totalIncome > 0 && (
-                            <Text style={styles.incomeAmount} numberOfLines={1}>
-                              +{formatCompactMoney(data.totalIncome, currency, localeTag)}
-                            </Text>
+                      return (
+                        <TouchableOpacity
+                          key={day.dateStr}
+                          activeOpacity={day.isCurrentMonth ? 0.75 : 1}
+                          style={[
+                            styles.dayCell,
+                            isSelected && styles.dayCellSelected,
+                            day.isToday && !isSelected && styles.dayCellToday,
+                          ]}
+                          onPress={() => handleDayPress(day.dateStr, day.isCurrentMonth)}
+                          accessibilityRole="button"
+                          accessibilityLabel={day.dateStr}
+                          accessibilityState={{ selected: isSelected }}
+                        >
+                          <Text
+                            style={[
+                              styles.dayNumber,
+                              !day.isCurrentMonth && styles.dayNumberOtherMonth,
+                              day.isToday && styles.dayNumberToday,
+                              isSelected && styles.dayNumberSelected,
+                              isSunday && day.isCurrentMonth && !isSelected && styles.dayNumberSunday,
+                            ]}
+                          >
+                            {day.day}
+                          </Text>
+                          {day.isCurrentMonth && (hasIncome || hasExpense) && (
+                            <View style={styles.dotRow}>
+                              {hasIncome && <View style={[styles.dot, styles.incomeDot]} />}
+                              {hasExpense && <View style={[styles.dot, styles.expenseDot]} />}
+                            </View>
                           )}
-                          {data.totalExpense > 0 && (
-                            <Text style={styles.expenseAmount} numberOfLines={1}>
-                              -{formatCompactMoney(data.totalExpense, currency, localeTag)}
-                            </Text>
+                          {day.isCurrentMonth && data && (
+                            <View style={styles.amountBadges}>
+                              {data.totalIncome > 0 && (
+                                <Text style={styles.incomeAmount} numberOfLines={1}>
+                                  +{formatCompactMoney(data.totalIncome, currency, localeTag)}
+                                </Text>
+                              )}
+                              {data.totalExpense > 0 && (
+                                <Text style={styles.expenseAmount} numberOfLines={1}>
+                                  -{formatCompactMoney(data.totalExpense, currency, localeTag)}
+                                </Text>
+                              )}
+                            </View>
                           )}
-                        </View>
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ))}
               </View>
 
               <View style={styles.legend}>
@@ -410,18 +418,7 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
               ) : (
                 sortedDays.map(([dateStr, data]) => (
                   <Card key={dateStr} style={styles.dayListCard}>
-                    <View style={styles.dayListHeader}>
-                      <Text style={styles.dayListDate}>{formatDateDisplay(dateStr, locale)}</Text>
-                      <Text
-                        style={[
-                          styles.dayListNet,
-                          { color: data.netBalance >= 0 ? Colors.income : Colors.expense },
-                        ]}
-                      >
-                        {data.netBalance >= 0 ? '+' : ''}
-                        {formatMoney(data.netBalance, currency)}
-                      </Text>
-                    </View>
+                    <Text style={styles.dayListDate}>{formatDateDisplay(dateStr, locale)}</Text>
                     <View style={styles.dayListMeta}>
                       {data.totalIncome > 0 && (
                         <Text style={[styles.dayListMetaText, { color: Colors.income }]}>
@@ -435,7 +432,9 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
                       )}
                     </View>
                     <View style={styles.detailDivider} />
-                    {data.transactions.map(renderTxRow)}
+                    {[...data.transactions]
+                      .sort((a, b) => b.date.localeCompare(a.date))
+                      .map(renderTxRow)}
                   </Card>
                 ))
               )}
@@ -447,19 +446,31 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
               <Text style={styles.monthHint}>{t('calendar.monthHint')}</Text>
               {monthSummaries.map((ms) => {
                 const isCurrentMonth = ms.year === year && ms.month === month;
+                const isExpanded = isCurrentMonth && collapsedMonthKey !== dataKey;
                 const hasData = ms.totalIncome > 0 || ms.totalExpense > 0;
                 const incomeWidth = Math.round((ms.totalIncome / maxMonthAmount) * 100);
                 const expenseWidth = Math.round((ms.totalExpense / maxMonthAmount) * 100);
 
                 return (
                   <View key={`${ms.year}-${ms.month}`} style={styles.monthBlock}>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: isCurrentMonth }}
-                      activeOpacity={0.8}
-                      onPress={() => onSelectMonth(ms.month)}
+                    <Card
+                      variant="outlined"
+                      style={[styles.monthCard, isCurrentMonth && styles.monthCardCurrent]}
                     >
-                      <Card style={[styles.monthCard, isCurrentMonth && styles.monthCardCurrent]}>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: isExpanded }}
+                        activeOpacity={0.8}
+                        style={styles.monthCardPressable}
+                        onPress={() => {
+                          if (isCurrentMonth) {
+                            setCollapsedMonthKey((prev) => (prev === dataKey ? null : dataKey));
+                          } else {
+                            setCollapsedMonthKey(null);
+                            onSelectMonth(ms.month);
+                          }
+                        }}
+                      >
                         <View style={styles.monthCardRow}>
                           <Text
                             style={[
@@ -519,14 +530,14 @@ export function FinancialCalendar({ year, month, currency, onSelectMonth, onData
                             )}
                           </View>
                           <MaterialIcons
-                            name={isCurrentMonth ? 'expand-less' : 'expand-more'}
+                            name={isExpanded ? 'expand-less' : 'expand-more'}
                             size={18}
                             color={theme.textSecondary}
                           />
                         </View>
-                      </Card>
-                    </TouchableOpacity>
-                    {isCurrentMonth &&
+                      </TouchableOpacity>
+                    </Card>
+                    {isExpanded &&
                       (isMonthReady ? (
                         <MonthCategoryList
                           title={t('calendar.categoriesInMonth', { month: monthLabel })}

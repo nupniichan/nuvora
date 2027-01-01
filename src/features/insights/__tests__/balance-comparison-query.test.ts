@@ -86,6 +86,21 @@ test('aggregates imported history, future entries, transfers and fund effects ac
   expect(mockGetAllAsync.mock.calls[0][0]).toContain('GROUP BY account_id');
 });
 
+test('compares January 2027 against the complete December 2026 closing balance', async () => {
+  const accounts = [account({ created_at: '2027-01-01T00:00:00Z', balance: 160000 })];
+  seed([
+    tx({ date: '2026-12-31T23:59:59.999Z', amount: 100000 }),
+    tx({ date: '2027-01-01', amount: 10000 }),
+    tx({ date: '2027-01-01T23:59:59.999Z', amount: 20000 }),
+    tx({ date: '2027-01-02', amount: 30000 }),
+  ]);
+  const [result] = await getBalanceComparisons(accounts, new Date(2027, 0, 1));
+  expect(result.balance).toBe(130000);
+  expect(result.month).toEqual({ date: '2026-12-31', previousBalance: 100000, amount: 30000, percent: 30 });
+  expect(result.year).toEqual(result.month);
+  expect(mockGetAllAsync).toHaveBeenCalledTimes(1);
+});
+
 test.each([new Date(2026, 0, 1), new Date(2024, 2, 1), new Date(2026, 11, 31)])(
   'matches the pure oracle for seeded mixed financial histories at %s', async (asOf) => {
     const accounts = [account(), account({ id: 'bank', balance: 0 }), account({ id: 'new', created_at: '2026-09-01T00:00:00Z' })];

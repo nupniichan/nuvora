@@ -264,6 +264,7 @@ export const createBudgetsStyles = (theme: typeof Colors.light) =>
     },
     catDetails: {
       flex: 1,
+      minWidth: 0,
       gap: 4,
     },
     catTitleRow: {
@@ -285,6 +286,14 @@ export const createBudgetsStyles = (theme: typeof Colors.light) =>
       fontWeight: '800',
     },
     catRemainingText: {
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    catTransactionCount: {
+      alignSelf: 'center',
+      flexShrink: 1,
+      maxWidth: '45%',
+      textAlign: 'center',
       fontSize: 11,
       fontWeight: '700',
     },

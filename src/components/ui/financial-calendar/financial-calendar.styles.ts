@@ -70,11 +70,14 @@ export const createFinancialCalendarStyles = (theme: typeof Colors.light) =>
       color: Colors.expense,
     },
     calendarGrid: {
+      flexDirection: 'column',
+    },
+    calendarWeek: {
       flexDirection: 'row',
-      flexWrap: 'wrap',
     },
     dayCell: {
-      width: `${100 / 7}%`,
+      flex: 1,
+      minWidth: 0,
       minHeight: 62,
       padding: 3,
       alignItems: 'center',
@@ -257,20 +260,10 @@ export const createFinancialCalendarStyles = (theme: typeof Colors.light) =>
       padding: 12,
       gap: 8,
     },
-    dayListHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
     dayListDate: {
       fontSize: 14,
       fontWeight: '800',
       color: theme.text,
-    },
-    dayListNet: {
-      fontSize: 14,
-      fontWeight: '800',
-      fontVariant: ['tabular-nums'],
     },
     dayListMeta: {
       flexDirection: 'row',
@@ -289,6 +282,10 @@ export const createFinancialCalendarStyles = (theme: typeof Colors.light) =>
       color: theme.textSecondary,
     },
     monthCard: {
+      padding: 0,
+      overflow: 'hidden',
+    },
+    monthCardPressable: {
       padding: 10,
     },
     monthCardCurrent: {
